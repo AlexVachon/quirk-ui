@@ -289,14 +289,24 @@ struct Menu : Widget {
 A row of menu titles, usually at the top of the window:
 `ui.MenuBar(["File", "Edit"], [file_menu, edit_menu])`. Click a title to
 open its menu; while one is open, moving over another title (or Left /
-Right) switches to it.
+Right) switches to it. Its look: `padding` around each title (-1: a
+character's width), `spacing` between them, `radius` the corners of the
+hover / open highlight (0: square), `font_size`, `weight`, `text_color`,
+`hover_color` / `open_color` of the highlight (-1: the theme's):
+`ui.MenuBar(titles, menus, flat=true, radius=6, padding=10, spacing=2)`.
 ---
 struct MenuBar : Widget {
     titles: List
     menus: List
     flat: Bool               // no bar of its own (in a TitleBar): titles lit when hovered / open
+    spacing: Int             // pixels between two titles
+    weight: String           // its titles' weight ("semibold"...)
+    text_color: Int          // (-1: the theme's text)
+    hover_color: Int         // a title the mouse is on (-1: the surface lit a little)
+    open_color: Int          // the title whose menu is open (-1: lit more; not flat: the accent)
     _open: Int
-    _xs: List
+    _xs: List                // where each title's area starts (and the last one ends): what a click is on
+    _starts: List            // where each title's highlight starts (its menu opens under it)
     define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
         if node.index < 0 { return false }
         if action == "expand" or action == "invoke" {
@@ -330,13 +340,23 @@ struct MenuBar : Widget {
     }
 
 
-    define __init(self, titles: List, menus: List, flat: Bool = false) -> void {
+    define __init(self, titles: List, menus: List, flat: Bool = false, radius: Int = 0, padding: Int = -1, spacing: Int = 0,
+                  font_size: Int = 0, weight: String = "", text_color: Int = -1, hover_color: Int = -1, open_color: Int = -1) -> void {
         super().__init()
         self.titles = titles
         self.menus = menus
         self.flat = flat
+        self.radius = radius
+        self.padding = padding
+        self.spacing = spacing
+        self.font_size = font_size
+        self.weight = weight
+        self.text_color = text_color
+        self.hover_color = hover_color
+        self.open_color = open_color
         self._open = -1
         self._xs = []
+        self._starts = []
         self.takes_clicks = true
         for m in menus {
             mm: Menu = m
@@ -348,11 +368,21 @@ struct MenuBar : Widget {
         return true
     }
 
+    define _pad(self, t: Theme) -> Int {
+        return self.padding >= 0 ? self.padding : t.char_w()
+    }
+
+    // A title's highlight width: its text and the padding each side.
+    define _title_w(self, t: Theme, title: String) -> Int {
+        return t.text_w(title, self.weight, self.font_size) + 2 * self._pad(t)
+    }
+
     define measure(self, t: Theme) -> void {
         w := 0
-        for title in self.titles { w = w + t.text_w(title.str()) + 2 * t.char_w() }
+        for title in self.titles { w = w + self._title_w(t, title.str()) }
+        if self.titles.length() > 1 { w = w + self.spacing * (self.titles.length() - 1) }
         self.min_w = w
-        self.min_h = t.line() + 10
+        self.min_h = t.line(self.font_size) + 10
     }
 
     define _title_at(self, px: Int) -> Int {
@@ -396,7 +426,7 @@ struct MenuBar : Widget {
         }
         if i < 0 or i >= self.menus.length() or i + 1 >= self._xs.length() { return }
         m: Menu = self.menus[i]
-        x: Int = self._xs[i]
+        x: Int = i < self._starts.length() ? self._starts[i] : self._xs[i]
         m.open_at(x, self.y + self.height)
         self._open = i
     }
@@ -444,26 +474,49 @@ struct MenuBar : Widget {
             if m.1 >= self.y and m.1 < self.y + self.height { hover = self._title_at(m.0) }
         }
         xs := [self.x]
+        starts := []
         tx := self.x
+        pad := self._pad(t)
+        lh := t.line(self.font_size)
         i := 0
         while i < self.titles.length() {
             title := self.titles[i].str()
-            w := t.text_w(title) + 2 * t.char_w()
-            ink := t.text
+            w := self._title_w(t, title)
+            ink := self.text_color != -1 ? self.text_color : t.text
+            box := -1
             if self.flat {
-                if i == self._open or i == hover {
-                    win.rect(tx, self.y + 3, w, self.height - 6, mix(t.surface, t.text, i == self._open ? 18 : 10))
+                if i == self._open {
+                    box = self.open_color != -1 ? self.open_color : mix(t.surface, t.text, 18)
+                } elif i == hover {
+                    box = self.hover_color != -1 ? self.hover_color : mix(t.surface, t.text, 10)
                 }
+                if box != -1 { self._highlight(win, tx, self.y + 3, w, self.height - 6, box) }
             } elif i == self._open {
-                win.rect(tx, self.y, w, self.height - 1, t.accent)
-                ink = t.accent_text
+                self._highlight(win, tx, self.y, w, self.height - 1, self.open_color != -1 ? self.open_color : t.accent)
+                if self.text_color == -1 { ink = t.accent_text }
+            } elif i == hover and self.hover_color != -1 {
+                self._highlight(win, tx, self.y, w, self.height - 1, self.hover_color)
             }
-            win.text(title, tx + t.char_w(), self.y + (self.height - t.line()) / 2, ink, scale=t.scale, font=t.font)
+            t.draw_text(win, title, tx + pad, self.y + (self.height - lh) / 2, ink, weight=self.weight, size=self.font_size)
+            starts.append(tx)
             tx = tx + w
-            xs.append(tx)
+            // (Half the gap to each title beside it: the mouse is always on one.)
+            gap := i + 1 < self.titles.length() ? self.spacing : 0
+            xs.append(tx + gap / 2)
+            tx = tx + gap
             i = i + 1
         }
         self._xs = xs
+        self._starts = starts
+    }
+
+    // A title's highlight: square, or with the bar's `radius` corners (smooth).
+    define _highlight(self, win: window.Window, x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
+        if self.radius > 0 {
+            win.round_rect(x, y, w, h, self.radius, color)
+        } else {
+            win.rect(x, y, w, h, color)
+        }
     }
 }
 

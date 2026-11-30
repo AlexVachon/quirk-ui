@@ -5,18 +5,21 @@ from typing.collections.list use { List }
 use window
 from .util use { mix, _clamp, _max }
 from .theme use { Theme }
-from .widget use { Widget, _focus_ring, _ink }
+from .widget use { Widget, _focus_ring, _ink, draw_box }
 from .access use { AccessNode }
 
 ---
 Text. "\n" starts a new line. `color` -1 uses the theme's text colour;
-`align` is "left", "center" or "right".
+`align` is "left", "center" or "right"; `font_size` its size (0: the
+theme's); `background` (-1: none) with `radius` corners and `padding`
+around the text — a badge, a chip: `ui.Label("NEW", background=green, radius=8, padding=4)`.
 ---
 struct Label : Widget {
     text: String
     color: Int
     align: String
     weight: String           // "regular", "medium", "semibold", "bold" (see Theme.set_weight)
+    background: Int          // its box's colour (-1: none)
     define access_role(self) -> String {
         return "text"
     }
@@ -26,29 +29,43 @@ struct Label : Widget {
     }
 
 
-    define __init(self, text: String, color: Int = -1, align: String = "left", weight: String = "") -> void {
+    define __init(self, text: String, color: Int = -1, align: String = "left", weight: String = "", expand: Bool = false,
+                  font_size: Int = 0, background: Int = -1, radius: Int = 0, padding: Int = -1, border: Int = 0) -> void {
         super().__init()
         self.text = text
         self.color = color
         self.align = align
         self.weight = weight
+        self.expand = expand
+        self.font_size = font_size
+        self.background = background
+        self.radius = radius
+        self.padding = padding
+        self.border = border
+    }
+
+    define _pad(self) -> Int {
+        return self.padding >= 0 ? self.padding : 0
     }
 
     define measure(self, t: Theme) -> void {
-        self.min_w = t.text_w(self.text, self.weight)
+        p := self._pad()
+        self.min_w = t.text_w(self.text, self.weight, self.font_size) + 2 * p
         lines := self.text.split("\n").length()
-        self.min_h = _max(1, lines) * t.line()
+        self.min_h = _max(1, lines) * t.line(self.font_size) + 2 * p
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
+        draw_box(win, self, t, self.background)
         c := self.color
         if c == -1 { c = t.text }
-        tw := t.text_w(self.text, self.weight)
-        tx := self.x
+        p := self._pad()
+        tw := t.text_w(self.text, self.weight, self.font_size)
+        tx := self.x + p
         if self.align == "center" { tx = self.x + (self.width - tw) / 2 }
-        if self.align == "right" { tx = self.x + self.width - tw }
-        ty := self.y + (self.height - self.min_h) / 2
-        t.draw_text(win, self.text, tx, ty, _ink(self, c, t), weight=self.weight)
+        if self.align == "right" { tx = self.x + self.width - p - tw }
+        ty := self.y + (self.height - self.min_h) / 2 + p
+        t.draw_text(win, self.text, tx, ty, _ink(self, c, t), weight=self.weight, size=self.font_size)
     }
 }
 
@@ -56,7 +73,10 @@ struct Label : Widget {
 A push button. `on_click` (no arguments) runs when it's clicked, or
 when it has the focus and Enter / Space is pressed. `color`: its
 background (-1: the theme's accent); `text_color` (-1: accent_text);
-`weight` of its text ("medium", "semibold", "bold").
+`weight` of its text ("medium", "semibold", "bold"); `radius` its
+corners (half its height: a pill), `padding` around the text (-1: its
+own), `border` / `border_color`, `font_size` (0: the theme's):
+`ui.Button("Update", radius=14, weight="semibold", color=green)`.
 ---
 struct Button : Widget {
     text: String
@@ -79,7 +99,8 @@ struct Button : Widget {
     }
 
 
-    define __init(self, text: String, on_click: Callable = null, expand: Bool = false, color: Int = -1, text_color: Int = -1, weight: String = "") -> void {
+    define __init(self, text: String, on_click: Callable = null, expand: Bool = false, color: Int = -1, text_color: Int = -1, weight: String = "",
+                  radius: Int = 0, padding: Int = -1, border: Int = 0, border_color: Int = -1, font_size: Int = 0) -> void {
         super().__init()
         self.text = text
         self.on_click = on_click
@@ -88,6 +109,11 @@ struct Button : Widget {
         self.color = color
         self.text_color = text_color
         self.weight = weight
+        self.radius = radius
+        self.padding = padding
+        self.border = border
+        self.border_color = border_color
+        self.font_size = font_size
     }
 
     --- Press the button from code. ---
@@ -96,8 +122,14 @@ struct Button : Widget {
     }
 
     define measure(self, t: Theme) -> void {
-        self.min_w = t.text_w(self.text, self.weight) + 4 * t.char_w()
-        self.min_h = t.line() + 12
+        tw := t.text_w(self.text, self.weight, self.font_size)
+        if self.padding >= 0 {
+            self.min_w = tw + 2 * self.padding + 2 * self.border
+            self.min_h = t.line(self.font_size) + 2 * self.padding + 2 * self.border
+            return
+        }
+        self.min_w = tw + 4 * t.char_w()
+        self.min_h = t.line(self.font_size) + 12
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
@@ -110,11 +142,11 @@ struct Button : Widget {
         } elif self.hovered {
             bg = mix(base, window.white(), 15)
         }
-        win.rect(self.x, self.y, self.width, self.height, bg)
-        tw := t.text_w(self.text, self.weight)
+        draw_box(win, self, t, bg)
+        tw := t.text_w(self.text, self.weight, self.font_size)
         ink := self.text_color != -1 ? self.text_color : t.accent_text
-        t.draw_text(win, self.text, self.x + (self.width - tw) / 2, self.y + (self.height - t.line()) / 2,
-                    _ink(self, ink, t), weight=self.weight)
+        t.draw_text(win, self.text, self.x + (self.width - tw) / 2, self.y + (self.height - t.line(self.font_size)) / 2,
+                    _ink(self, ink, t), weight=self.weight, size=self.font_size)
         if self.focused { _focus_ring(win, self, t) }
     }
 
@@ -165,8 +197,9 @@ struct Checkbox : Widget {
     }
 
 
-    define __init(self, text: String, checked: Bool = false, on_change: Callable = null) -> void {
+    define __init(self, text: String, checked: Bool = false, on_change: Callable = null, expand: Bool = false) -> void {
         super().__init()
+        self.expand = expand
         self.text = text
         self.checked = checked
         self.on_change = on_change
@@ -254,8 +287,9 @@ struct Slider : Widget {
     }
 
 
-    define __init(self, min: Int = 0, max: Int = 100, value: Int = 50, on_change: Callable = null, step: Int = 1) -> void {
+    define __init(self, min: Int = 0, max: Int = 100, value: Int = 50, on_change: Callable = null, step: Int = 1, expand: Bool = false) -> void {
         super().__init()
+        self.expand = expand
         self.min = min
         self.max = max
         self.value = _clamp(value, min, max)
@@ -375,8 +409,9 @@ struct RadioGroup : Widget {
     }
 
 
-    define __init(self, options: List, selected: Int = 0, on_change: Callable = null) -> void {
+    define __init(self, options: List, selected: Int = 0, on_change: Callable = null, expand: Bool = false) -> void {
         super().__init()
+        self.expand = expand
         self.options = options
         self.selected = _clamp(selected, -1, options.length() - 1)
         self.on_change = on_change

@@ -5,7 +5,7 @@ from typing.collections.list use { List }
 use window
 from .util use { mix, _clamp, _max, _min }
 from .theme use { Theme }
-from .widget use { _clip_pop, _clip_push, _ink, _sel_color }
+from .widget use { draw_box, _clip_pop, _clip_push, _ink, _sel_color }
 from .text_edit use { TextEdit }
 
 ---
@@ -31,8 +31,12 @@ struct TextInput : TextEdit {
     }
 
 
-    define __init(self, text: String = "", placeholder: String = "", on_change: Callable = null, on_submit: Callable = null, columns: Int = 20) -> void {
+    define __init(self, text: String = "", placeholder: String = "", on_change: Callable = null, on_submit: Callable = null, columns: Int = 20,
+                  expand: Bool = false, radius: Int = 0) -> void {
         super().__init(text, on_change)
+        self.expand = expand
+        self.radius = radius
+        self.border = 1
         self.placeholder = placeholder
         self.columns = columns
         self.on_submit = on_submit
@@ -76,14 +80,13 @@ struct TextInput : TextEdit {
 
     define draw(self, win: window.Window, t: Theme) -> void {
         self._fix()
-        win.rect(self.x, self.y, self.width, self.height, t.input)
-        border := t.border
+        border := self.border_color != -1 ? self.border_color : t.border
         if self.focused {
             border = t.accent
         } elif self.hovered {
-            border = mix(t.border, t.text, 30)
+            border = mix(border, t.text, 30)
         }
-        win.rect(self.x, self.y, self.width, self.height, border, fill=false)
+        draw_box(win, self, t, t.input, border_ink=border)
         self._t = t
         avail := _max(1, self.width - 16)
         n := self.text.length()

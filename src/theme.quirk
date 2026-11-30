@@ -13,7 +13,9 @@ copy of `ui.dark()` / `ui.light()`.
   `input` — text field / list background; `border`; `focus` — focus ring
   `scale` — text size multiplier (1 = 8x16 pixel characters)
   `font`  — a `window.Font` for all text (null: the built-in 8x16 font);
-            `theme.font = window.load_font("DejaVuSans.ttf", 15)`
+            `theme.font = window.load_font("DejaVuSans.ttf", 15)`, or
+            `theme.use_inter(13)`: Inter, built into Quirk, with a real
+            semibold (use_family for fonts of your own)
 ---
 struct Theme {
     background: Int
@@ -28,6 +30,9 @@ struct Theme {
     scale: Int
     font: window.Font
     weights: Map             // weight ("medium", "semibold", "bold") → its Font (see set_weight)
+    family: Map              // weight → the font file / built-in name (use_family): other sizes (font_at)
+    _size: Int               // the size `font` was loaded at (0: not known)
+    _sized: Map              // "size|weight" → a Font at another size (font_at)
 
     define __init(self, background: Int, surface: Int, text: Int, muted: Int, accent: Int, accent_text: Int, input: Int, border: Int, focus: Int, scale: Int = 1) -> void {
         self.background = background
@@ -42,6 +47,56 @@ struct Theme {
         self.scale = scale
         self.font = null
         self.weights = {}
+        self.family = {}
+        self._size = 0
+        self._sized = {}
+    }
+
+    ---
+    All text in Inter — its regular, and a real semibold for "semibold"
+    and "bold" (drawn once, crisp at any scale: not the regular drawn
+    twice) — built into Quirk, nothing to ship: `theme.use_inter(13)`.
+    ---
+    define use_inter(self, size: Int = 13) -> void {
+        self.use_family({"regular": "quirk:Inter-Regular", "semibold": "quirk:Inter-SemiBold",
+                         "bold": "quirk:Inter-SemiBold"}, size)
+    }
+
+    ---
+    All text in a family of fonts: `files` weight → a font file (or a
+    built-in name: "quirk:Inter-Regular") — "regular" needed, "medium",
+    "semibold", "bold" as you have them — at `size` pixels. Widgets with a
+    `font_size` get the same fonts at their size (font_at).
+    ---
+    define use_family(self, files: Map, size: Int = 13) -> void {
+        named := {}
+        for k in files.keys() { named[_weight_name(String(k))] = String(files[String(k)]) }
+        if not named.has("regular") { throw ValueError("ui: use_family needs a \"regular\" font") }
+        self.font = window.load_font(String(named["regular"]), size)
+        self.weights = {}
+        for k in named.keys() {
+            w := String(k)
+            if w != "regular" { self.weights[w] = window.load_font(String(named[w]), size) }
+        }
+        self.family = named
+        self._size = size
+        self._sized = {}
+    }
+
+    ---
+    The font for `weight` at `size` pixels (0, or the theme's own size: the
+    theme's). Another size needs a family (use_family / use_inter): without
+    one, the theme's font as it is.
+    ---
+    define font_at(self, size: Int, weight: String = "") -> window.Font {
+        if size <= 0 or size == self._size or self.family.keys().length() == 0 { return self.font_for(weight) }
+        w := _weight_name(weight)
+        key := String(size) + "|" + w
+        if self._sized.has(key) { return self._sized[key] }
+        name := self.family.has(w) ? String(self.family[w]) : String(self.family["regular"])
+        f := window.load_font(name, size)
+        self._sized[key] = f
+        return f
     }
 
     ---
@@ -66,9 +121,10 @@ struct Theme {
         return (w == "semibold" or w == "bold") and not self.weights.has(w)
     }
 
-    --- Height of one line of text. ---
-    define line(self) -> Int {
-        if self.font != null { return self.font.line_height }
+    --- Height of one line of text (at `size` pixels: font_at; 0: the theme's). ---
+    define line(self, size: Int = 0) -> Int {
+        f := self.font_at(size)
+        if f != null { return f.line_height }
         return 16 * self.scale
     }
 
@@ -78,17 +134,17 @@ struct Theme {
         return 8 * self.scale
     }
 
-    --- Width in pixels of `s` (its longest line) in the theme's font (of `weight`). ---
-    define text_w(self, s: String, weight: String = "") -> Int {
+    --- Width in pixels of `s` (its longest line) in the theme's font (of `weight`, at `size`: font_at). ---
+    define text_w(self, s: String, weight: String = "", size: Int = 0) -> Int {
         extra := self._doubled(weight) ? 1 : 0
-        f := self.font_for(weight)
+        f := self.font_at(size, weight)
         if f != null { return f.width(s) + extra }
         return window.text_width(s, self.scale) + extra
     }
 
-    --- Draw `s` at (x, y) in the theme's font (of `weight`). ---
-    define draw_text(self, win: window.Window, s: String, x: Int, y: Int, color: Int, weight: String = "") -> void {
-        f := self.font_for(weight)
+    --- Draw `s` at (x, y) in the theme's font (of `weight`, at `size`: font_at). ---
+    define draw_text(self, win: window.Window, s: String, x: Int, y: Int, color: Int, weight: String = "", size: Int = 0) -> void {
+        f := self.font_at(size, weight)
         win.text(s, x, y, color, scale=self.scale, font=f)
         if self._doubled(weight) { win.text(s, x + 1, y, color, scale=self.scale, font=f) }
     }

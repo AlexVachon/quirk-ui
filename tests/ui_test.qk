@@ -2427,3 +2427,89 @@ define test_pointer_follows_widgets() -> void {
     test.assert_eq(app.win.pointer(), "text")
     app.close()
 }
+
+// use_inter: Inter built in, a real semibold (drawn once: no extra pixel),
+// other sizes from the same family, cached.
+define test_use_inter() -> void {
+    if not window.available() { return }
+    app := ui.App("inter", 200, 100, headless=true)
+    t := app.theme
+    t.use_inter(13)
+    test.assert_true(t.font != null)
+    test.assert_true(t.weights.has("semibold"))
+    test.assert_false(t._doubled("semibold"))
+    test.assert_false(t._doubled("bold"))                       // (Inter SemiBold stands in)
+    big := t.font_at(20)
+    test.assert_true(big != null and big.size == 20)
+    test.assert_true(t.font_at(20) == big)                      // (loaded once)
+    test.assert_true(t.font_at(13) == t.font)                   // (the theme's own size)
+    test.assert_true(t.line(20) > t.line())
+    test.assert_true(t.text_w("Update", "", 20) > t.text_w("Update"))
+    app.close()
+}
+
+// Style without subclassing: a pill Button (its corners the background),
+// padding sizes it, a Label badge with a background, expand everywhere.
+define test_widget_style() -> void {
+    if not window.available() { return }
+    app := ui.App("style", 300, 120, headless=true)
+    app.theme.use_inter(13)
+    green := window.hex("#2ea043")
+    b := ui.Button("Update", radius=14, color=green, weight="semibold", padding=6)
+    badge := ui.Label("NEW", background=window.hex("#c93c37"), radius=6, padding=3, font_size=11)
+    app.root = ui.Row([b, badge, ui.Label("x", expand=true)], padding=10, spacing=8)
+    app.layout()
+    app.draw()
+    // Padding: the text's own size plus 6 each side.
+    test.assert_eq(b.min_w, app.theme.text_w("Update", "semibold") + 12)
+    test.assert_eq(b.min_h, app.theme.line() + 12)
+    // The middle is the colour; the very corner is the background (rounded).
+    test.assert_eq(app.win.pixel(b.x + 3, b.y + b.height / 2), green % 16777216)      // (left of the text)
+    test.assert_eq(app.win.pixel(b.x, b.y), app.theme.background % 16777216)
+    test.assert_eq(app.win.pixel(badge.x + 1, badge.y + badge.height / 2), window.hex("#c93c37") % 16777216)
+    test.assert_eq(app.win.pixel(badge.x, badge.y), app.theme.background % 16777216)
+    test.assert_true(badge.min_h < b.min_h)                     // (font_size 11, padding 3)
+    // expand= is on every constructor now.
+    test.assert_true(ui.Label("a", expand=true).expand)
+    test.assert_true(ui.Checkbox("a", expand=true).expand)
+    test.assert_true(ui.Slider(expand=true).expand)
+    test.assert_true(ui.RadioGroup(["a"], expand=true).expand)
+    test.assert_true(ui.TextInput("", expand=true, radius=6).expand)
+    // Nothing set: a Button as it always was (square, its old size).
+    plain := ui.Button("Update")
+    plain.measure(app.theme)
+    test.assert_eq(plain.min_w, app.theme.text_w("Update") + 4 * app.theme.char_w())
+    app.close()
+}
+
+// A MenuBar's look: padding around titles, spacing between, rounded
+// highlights; a click in a gap is on a title beside it; a menu opens under
+// its own title. Nothing set: as it always was.
+define test_menu_bar_style() -> void {
+    if not window.available() { return }
+    app := ui.App("bar", 400, 120, headless=true)
+    t := app.theme
+    plain := ui.MenuBar(["File", "Edit"], [ui.Menu([ui.MenuItem("A")]), ui.Menu([ui.MenuItem("B")])], flat=true)
+    plain.measure(t)
+    test.assert_eq(plain.min_w, t.text_w("File") + t.text_w("Edit") + 4 * t.char_w())
+    bar := ui.MenuBar(["File", "Edit"], [ui.Menu([ui.MenuItem("A")]), ui.Menu([ui.MenuItem("B")])], flat=true,
+                      radius=6, padding=10, spacing=8, hover_color=window.hex("#4a4d55"))
+    bar.measure(t)
+    test.assert_eq(bar.min_w, t.text_w("File") + t.text_w("Edit") + 40 + 8)
+    app.root = ui.Column([bar], padding=0)
+    app.layout()
+    app.draw()
+    fw := t.text_w("File") + 20
+    test.assert_eq(bar._starts, [bar.x, bar.x + fw + 8])
+    test.assert_eq(bar._title_at(bar.x + fw + 2), 0)                    // (the gap's left half: File)
+    test.assert_eq(bar._title_at(bar.x + fw + 6), 1)                    // (its right half: Edit)
+    bar.open_menu(1)
+    m: ui.Menu = bar.menus[1]
+    test.assert_eq(m._px, bar.x + fw + 8)                               // (under Edit itself)
+    app.draw()
+    // The open title's highlight: rounded (its corner is the bar's background).
+    hx: Int = bar._starts[1]
+    test.assert_eq(app.win.pixel(hx, bar.y + 3), t.background % 16777216)            // (the corner cut round)
+    test.assert_eq(app.win.pixel(hx + 3, bar.y + bar.height / 2), ui.mix(t.surface, t.text, 18) % 16777216)   // (inside, left of the text)
+    app.close()
+}

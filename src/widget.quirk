@@ -44,6 +44,11 @@ struct Widget {
     on_drop: Callable
     accessible_name: String
     accessible_description: String
+    radius: Int              // its box's corners (0: square; half its height: a pill) — Button, Label, TextInput
+    padding: Int             // space around its content (-1: the widget's own)
+    border: Int              // its box's border width (0: none)
+    border_color: Int        // (-1: the theme's border)
+    font_size: Int           // its text's size in pixels (0: the theme's; another needs Theme.use_family / use_inter)
     _a11y_label: String
     _a11y_id: Int
 
@@ -69,6 +74,11 @@ struct Widget {
         self.on_drop = null
         self.accessible_name = ""
         self.accessible_description = ""
+        self.radius = 0
+        self.padding = -1
+        self.border = 0
+        self.border_color = -1
+        self.font_size = 0
         self._a11y_label = ""
         self._a11y_id = 0
     }
@@ -295,7 +305,32 @@ define tooltip(w: Widget, text: String) -> Widget {
 
 // Draw the focus ring around a widget.
 define _focus_ring(win: window.Window, w: Widget, t: Theme) -> void {
+    if w.radius > 0 {
+        win.round_rect(w.x - 2, w.y - 2, w.width + 4, w.height + 4, w.radius + 2, t.focus, fill=false, border=1.5)
+        return
+    }
     win.rect(w.x - 2, w.y - 2, w.width + 4, w.height + 4, t.focus, fill=false)
+}
+
+---
+A widget's box: `color` filled (-1: none) with its `radius` corners, then
+its `border` (`border_ink`; -1: its border_color, else the theme's) if it
+has one. Smooth at any scale.
+---
+define draw_box(win: window.Window, w: Widget, t: Theme, color: Int, border_ink: Int = -1) -> void {
+    r := w.radius
+    if r > w.height / 2 { r = w.height / 2 }
+    if color != -1 {
+        if r > 0 { win.round_rect(w.x, w.y, w.width, w.height, r, color) } else { win.rect(w.x, w.y, w.width, w.height, color) }
+    }
+    if w.border > 0 {
+        ink := border_ink != -1 ? border_ink : (w.border_color != -1 ? w.border_color : t.border)
+        if r > 0 or w.border > 1 {
+            win.round_rect(w.x, w.y, w.width, w.height, r, ink, fill=false, border=w.border)
+        } else {
+            win.rect(w.x, w.y, w.width, w.height, ink, fill=false)
+        }
+    }
 }
 
 // Text colour for a widget that may be disabled.
