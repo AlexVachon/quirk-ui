@@ -2513,3 +2513,58 @@ define test_menu_bar_style() -> void {
     test.assert_eq(app.win.pixel(hx + 3, bar.y + bar.height / 2), ui.mix(t.surface, t.text, 18) % 16777216)   // (inside, left of the text)
     app.close()
 }
+
+define _mouse(app: ui.App, kind: String, x: Int, y: Int, button: Int = 1) -> void {
+    e := window.Event(kind)
+    e.x = x
+    e.y = y
+    e.button = button
+    e.clicks = 1
+    app.dispatch(e)
+}
+
+// Tabs: a right-click on a tab opens tab_menu (menu_tab says which, it's
+// selected), one on the page doesn't; dragging a tab moves it (on_move),
+// the page shown stays shown; a small wobble isn't a drag.
+define test_tabs_menu_and_drag() -> void {
+    if not window.available() { return }
+    app := ui.App("tabs", 400, 200, headless=true)
+    moved := []
+    tabs := ui.Tabs(["a.qk", "b.qk", "c.qk"], [ui.Label("A"), ui.Label("B"), ui.Label("C")], expand=true, closable=true)
+    tabs.tab_menu = ui.Menu([ui.MenuItem("Close")])
+    tabs.on_move = fn(i, j) { moved.append([i, j]) }
+    app.root = ui.Column([tabs], padding=0, expand=true)
+    app.layout()
+    app.draw()
+    x0: Int = tabs._xs[0]
+    x1: Int = tabs._xs[1]
+    x2: Int = tabs._xs[2]
+    ty := tabs.y + 10
+    // Right-click on b.qk: the menu, about b.qk.
+    _mouse(app, "mouse_down", x1 + 10, ty, button=3)
+    test.assert_eq(tabs.menu_tab, 1)
+    test.assert_eq(tabs.selected, 1)
+    m: ui.Menu = tabs.tab_menu
+    test.assert_true(m.is_open)
+    m.close()
+    // Right-click on the page: not the tab menu.
+    _mouse(app, "mouse_down", x0 + 10, tabs.y + 100, button=3)
+    test.assert_false(m.is_open)
+    // A wobble on a.qk: selected, not dragged.
+    _mouse(app, "mouse_down", x0 + 10, ty)
+    _mouse(app, "mouse_move", x0 + 13, ty)
+    test.assert_false(tabs.dragging())
+    _mouse(app, "mouse_up", x0 + 13, ty)
+    test.assert_eq(moved, [])
+    // Drag a.qk past c.qk's middle: last.
+    _mouse(app, "mouse_down", x0 + 10, ty)
+    _mouse(app, "mouse_move", x2 + 30, ty)
+    test.assert_true(tabs.dragging())
+    app.draw()                                                  // (its drop marker)
+    _mouse(app, "mouse_up", tabs._xs[3] - 2, ty)
+    test.assert_eq(moved, [[0, 2]])
+    test.assert_eq(tabs.titles, ["b.qk", "c.qk", "a.qk"])
+    test.assert_eq(tabs.selected, 2)                            // (a.qk, still shown)
+    test.assert_false(tabs.dragging())
+    app.close()
+}

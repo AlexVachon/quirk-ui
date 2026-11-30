@@ -804,12 +804,13 @@ struct App {
             i := path.length() - 1
             while i >= 0 {
                 w: Widget = path[i]
-                if w.context_menu != null and w.enabled {
+                menu := w.enabled ? w.context_menu_at(e.x, e.y) : null
+                if menu != null {
                     _close_popups()
                     // The widget sees the click first: a list or a tree selects
                     // the row it's on, so the menu is about that row.
                     w.handle(e)
-                    w.context_menu.open_at(e.x, e.y)
+                    menu.open_at(e.x, e.y)
                     return
                 }
                 i = i - 1

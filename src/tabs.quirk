@@ -5,6 +5,7 @@ from typing.collections.list use { List }
 use window
 from .util use { mix, _clamp, _max }
 from .theme use { Theme }
+from .menus use { Menu }
 from .widget use { Widget, _ink }
 from .access use { AccessNode }
 
@@ -24,6 +25,13 @@ struct Tabs : Widget {
     on_change: Callable
     closable: Bool           // a × on each tab
     on_close: Callable       // on_close(index) when it's clicked (else the tab just closes)
+    tab_menu: Menu           // a right-click on a tab opens it (menu_tab: which one)
+    menu_tab: Int            // the tab last right-clicked (-1: none)
+    on_move: Callable        // on_move(from, to) once a tab was dragged to another place (it's moved already)
+    _drag: Int               // the tab pressed (-1: none) ...
+    _drag_x: Int             // ... where
+    _dragging: Bool          // moved far enough: a drag
+    _drop: Int               // where it would go: before tab _drop (n: last)
     _tab_h: Int
     _xs: List
     _mx: Int
@@ -81,7 +89,59 @@ struct Tabs : Widget {
         self._mx = -1
         self._my = -1
         self._cw = 8
+        self.tab_menu = null
+        self.menu_tab = -1
+        self.on_move = null
+        self._drag = -1
+        self._drag_x = 0
+        self._dragging = false
+        self._drop = -1
         self.focusable = true
+    }
+
+    --- A right-click: `tab_menu` on a tab (menu_tab says which), nothing elsewhere. ---
+    define context_menu_at(self, px: Int, py: Int) -> Menu {
+        if self.tab_menu == null or py < self.y or py >= self.y + self._tab_h { return null }
+        return self._tab_at(px) >= 0 ? self.tab_menu : null
+    }
+
+    ---
+    Move tab `i` to place `j` (0-based, in the order after the move); the
+    one shown stays shown. on_move(i, j) is told.
+    ---
+    define move(self, i: Int, j: Int) -> void {
+        n := self.pages.length()
+        if i < 0 or i >= n or j < 0 or j >= n or i == j { return }
+        shown := self.pages[self.selected]
+        title := self.titles[i]
+        page := self.pages[i]
+        self.titles.remove_at(i)
+        self.pages.remove_at(i)
+        self.titles.insert(j, title)
+        self.pages.insert(j, page)
+        k := 0
+        while k < n {
+            if self.pages[k] == shown { self.selected = k }
+            k = k + 1
+        }
+        if self.on_move != null { self.on_move(i, j) }
+    }
+
+    --- True while a tab is being dragged — for tests. ---
+    define dragging(self) -> Bool {
+        return self._dragging
+    }
+
+    // Where a tab dropped at x goes: before the first tab whose middle is past x.
+    define _drop_at(self, px: Int) -> Int {
+        i := 0
+        while i + 1 < self._xs.length() {
+            a: Int = self._xs[i]
+            b: Int = self._xs[i + 1]
+            if px < (a + b) / 2 { return i }
+            i = i + 1
+        }
+        return self.pages.length()
     }
 
     ---
@@ -185,7 +245,20 @@ struct Tabs : Widget {
         if e.kind == "mouse_move" {
             self._mx = e.x
             self._my = e.y
+            if self._drag >= 0 {
+                dx := e.x - self._drag_x
+                if not self._dragging and (dx > 6 or dx < -6) { self._dragging = true }
+                if self._dragging {
+                    self._drop = self._drop_at(e.x)
+                    return true
+                }
+            }
             return false
+        }
+        if e.kind == "mouse_down" and e.button == 3 {
+            self.menu_tab = e.y < self.y + self._tab_h ? self._tab_at(e.x) : -1
+            if self.menu_tab >= 0 { self.select(self.menu_tab) }
+            return true
         }
         if e.kind == "mouse_down" and (e.button == 1 or e.button == 2) {
             if e.y < self.y + self._tab_h {
@@ -195,11 +268,26 @@ struct Tabs : Widget {
                     if self.on_close != null { self.on_close(i) } else { self.close(i) }
                     return true
                 }
-                if i >= 0 and e.button == 1 { self.select(i) }
+                if i >= 0 and e.button == 1 {
+                    self.select(i)
+                    self._drag = i                         // (moved far enough: a drag)
+                    self._drag_x = e.x
+                    self._dragging = false
+                }
             }
             return true
         }
-        if e.kind == "mouse_up" { return true }
+        if e.kind == "mouse_up" {
+            if self._dragging and self._drag >= 0 {
+                self._drop = self._drop_at(e.x)                  // (where it's let go)
+                to := self._drop > self._drag ? self._drop - 1 : self._drop
+                if to >= 0 and to != self._drag { self.move(self._drag, to) }
+            }
+            self._drag = -1
+            self._dragging = false
+            self._drop = -1
+            return true
+        }
         if e.kind == "key_down" {
             if e.key == "right" or (e.key == "tab" and e.ctrl and not e.shift) {
                 self.select((self.selected + 1) % _max(1, self.pages.length()))
@@ -263,6 +351,10 @@ struct Tabs : Widget {
             tx = tx + w
             xs.append(tx)
             i = i + 1
+        }
+        if self._dragging and self._drop >= 0 and self._drop < xs.length() {
+            mx: Int = xs[self._drop]
+            win.rect(mx - 1, self.y + 2, 2, th - 4, t.accent)            // (where the dragged tab goes)
         }
         self._xs = xs
         if self.focused {

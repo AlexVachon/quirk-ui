@@ -83,6 +83,15 @@ struct Widget {
         self._a11y_id = 0
     }
 
+    ---
+    The menu a right-click at (px, py) opens: its `context_menu` (null: the
+    widget around it is asked). A widget with parts overrides it — Tabs:
+    only on a tab.
+    ---
+    define context_menu_at(self, px: Int, py: Int) -> Menu {
+        return self.context_menu
+    }
+
     --- Work out `min_w` / `min_h` (containers measure their children first). ---
     define measure(self, t: Theme) -> void {
     }
