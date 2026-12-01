@@ -2568,3 +2568,25 @@ define test_tabs_menu_and_drag() -> void {
     test.assert_false(tabs.dragging())
     app.close()
 }
+
+// Fonts: use_inter loads each file once (semibold and bold the same), and a
+// closed App frees what its theme loaded — 40 windows one after another fit
+// in the window library's 32 fonts; when_closed runs once.
+define test_fonts_freed_on_close() -> void {
+    if not window.available() { return }
+    ran := []
+    for i: Int in 0..40 {
+        app := ui.App("fonts", 200, 100, headless=true)
+        app.theme.use_inter(13)
+        test.assert_eq(app.theme._loaded.keys().length(), 2)
+        app.theme.font_at(17, "semibold")
+        app.when_closed(fn() { ran.append(i) })
+        app.root = ui.Label("x", font_size=17)
+        app.layout()
+        app.draw()
+        app.close()
+        app.close()                                          // (twice: once)
+        test.assert_eq(app.theme._loaded.keys().length(), 0)
+    }
+    test.assert_eq(ran.length(), 40)
+}

@@ -33,6 +33,7 @@ struct Theme {
     family: Map              // weight → the font file / built-in name (use_family): other sizes (font_at)
     _size: Int               // the size `font` was loaded at (0: not known)
     _sized: Map              // "size|weight" → a Font at another size (font_at)
+    _loaded: Map             // "file|size" → a Font the theme loaded (once each; freed by free_fonts)
 
     define __init(self, background: Int, surface: Int, text: Int, muted: Int, accent: Int, accent_text: Int, input: Int, border: Int, focus: Int, scale: Int = 1) -> void {
         self.background = background
@@ -50,6 +51,35 @@ struct Theme {
         self.family = {}
         self._size = 0
         self._sized = {}
+        self._loaded = {}
+    }
+
+    // The font file (or built-in name) at `size`: loaded once (use_inter's
+    // "semibold" and "bold" are the same file: one Font), kept for free_fonts.
+    define _load(self, name: String, size: Int) -> window.Font {
+        key := name + "|" + String(size)
+        if self._loaded.has(key) { return self._loaded[key] }
+        f := window.load_font(name, size)
+        self._loaded[key] = f
+        return f
+    }
+
+    ---
+    Free the fonts the theme loaded itself (use_family, use_inter, font_at
+    — not a Font you gave it): App.close does it. (The window library holds
+    32 at most: an app that makes windows again and again needs them back.)
+    ---
+    define free_fonts(self) -> void {
+        for k in self._loaded.keys() {
+            f: window.Font = self._loaded[String(k)]
+            if self.font == f { self.font = null }
+            f.free()
+        }
+        self._loaded = {}
+        self._sized = {}
+        self.weights = {}
+        self.family = {}
+        self._size = 0
     }
 
     ---
@@ -72,11 +102,11 @@ struct Theme {
         named := {}
         for k in files.keys() { named[_weight_name(String(k))] = String(files[String(k)]) }
         if not named.has("regular") { throw ValueError("ui: use_family needs a \"regular\" font") }
-        self.font = window.load_font(String(named["regular"]), size)
+        self.font = self._load(String(named["regular"]), size)
         self.weights = {}
         for k in named.keys() {
             w := String(k)
-            if w != "regular" { self.weights[w] = window.load_font(String(named[w]), size) }
+            if w != "regular" { self.weights[w] = self._load(String(named[w]), size) }
         }
         self.family = named
         self._size = size
@@ -94,7 +124,7 @@ struct Theme {
         key := String(size) + "|" + w
         if self._sized.has(key) { return self._sized[key] }
         name := self.family.has(w) ? String(self.family[w]) : String(self.family["regular"])
-        f := window.load_font(name, size)
+        f := self._load(name, size)
         self._sized[key] = f
         return f
     }

@@ -209,6 +209,8 @@ struct App {
     _frame: _Frame
     _hit_key: String         // the title bar's areas last told the window
     _timers: List
+    _closing: List           // fn()s run once when it closes (when_closed)
+    _closed: Bool
     _wake_draws: Bool        // the wake _next_wake gave is for a frame (not just a timer)
     _pv_dir: String          // QUIRK_UI_PREVIEW: a folder an IDE shows this app through ("": not previewed)
     _pv_off: Int             // how much of <folder>/events was read
@@ -261,6 +263,8 @@ struct App {
         self._tip_shown = false
         self.on_frame = null
         self.on_key = null
+        self._closing = []
+        self._closed = false
         self.tooltip_delay = 500
         self._capture = null
         self._tip = null
@@ -606,9 +610,30 @@ struct App {
         return self.win.is_open()
     }
 
-    --- Close the window (ends `run`). ---
+    --- Close the window (ends `run`); what was to happen then (when_closed) runs, the theme's fonts are freed. ---
     define close(self) -> void {
         self.win.close()
+        self._done()
+    }
+
+    ---
+    Run `action()` once the App closes (close(), or its window closed by
+    the user): free what it loaded — a Font of your own, a process.
+    ---
+    define when_closed(self, action: Callable) -> void {
+        self._closing.append(action)
+    }
+
+    // Closed: its when_closed actions (once), then the theme's fonts.
+    define _done(self) -> void {
+        if self._closed { return }
+        self._closed = true
+        for x in self._closing {
+            a: Callable = x
+            a()
+        }
+        self._closing = []
+        self.theme.free_fonts()
     }
 
     --- Give `w` the keyboard focus (null: nobody). ---
@@ -1204,5 +1229,6 @@ struct App {
                 self._dirty = true                       // a frame that's due (blink, tooltip)
             }
         }
+        self._done()                                     // (its window closed: what it loaded freed)
     }
 }
