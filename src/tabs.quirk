@@ -28,6 +28,8 @@ struct Tabs : Widget {
     tab_menu: Menu           // a right-click on a tab opens it (menu_tab: which one)
     menu_tab: Int            // the tab last right-clicked (-1: none)
     on_move: Callable        // on_move(from, to) once a tab was dragged to another place (it's moved already)
+    italic: Callable         // italic(index) -> Bool: that tab's title in the theme's "italic" face (null: none)
+    on_double_click: Callable    // on_double_click(index): a tab double-clicked
     _drag: Int               // the tab pressed (-1: none) ...
     _drag_x: Int             // ... where
     _dragging: Bool          // moved far enough: a drag
@@ -92,6 +94,8 @@ struct Tabs : Widget {
         self.tab_menu = null
         self.menu_tab = -1
         self.on_move = null
+        self.italic = null
+        self.on_double_click = null
         self._drag = -1
         self._drag_x = 0
         self._dragging = false
@@ -198,7 +202,11 @@ struct Tabs : Widget {
     define measure(self, t: Theme) -> void {
         self._tab_h = t.line() + 12
         tw := 0
-        for title in self.titles { tw = tw + t.text_w(title.str()) + (self.closable ? 6 : 3) * t.char_w() }
+        k := 0
+        for title in self.titles {
+            tw = tw + t.text_w(title.str(), weight=self._face(k)) + (self.closable ? 6 : 3) * t.char_w()
+            k = k + 1
+        }
         pw := 0
         ph := 0
         for pg in self.pages {
@@ -268,6 +276,11 @@ struct Tabs : Widget {
                     if self.on_close != null { self.on_close(i) } else { self.close(i) }
                     return true
                 }
+                if i >= 0 and e.button == 1 and e.clicks >= 2 and self.on_double_click != null {
+                    self.select(i)
+                    self.on_double_click(i)
+                    return true
+                }
                 if i >= 0 and e.button == 1 {
                     self.select(i)
                     self._drag = i                         // (moved far enough: a drag)
@@ -301,6 +314,12 @@ struct Tabs : Widget {
         return false
     }
 
+    // Tab `i`'s face: "italic" when `italic` says so, else the regular one.
+    define _face(self, i: Int) -> String {
+        if self.italic != null and Bool(self.italic(i)) { return "italic" }
+        return ""
+    }
+
     define draw(self, win: window.Window, t: Theme) -> void {
         th := self._tab_h
         win.rect(self.x, self.y + th, self.width, self.height - th, t.surface)
@@ -318,7 +337,8 @@ struct Tabs : Widget {
         }
         while i < self.titles.length() {
             title := self.titles[i].str()
-            w := t.text_w(title) + (self.closable ? 6 : 3) * t.char_w()
+            face := self._face(i)
+            w := t.text_w(title, weight=face) + (self.closable ? 6 : 3) * t.char_w()
             bg := t.background
             ink := t.muted
             if i == self.selected {
@@ -336,7 +356,7 @@ struct Tabs : Widget {
             if self.closable {
                 // The title on the left, the × on the right (brighter under the mouse).
                 win.text(title, tx + t.char_w() + t.char_w() / 2, self.y + (th - t.line()) / 2,
-                         _ink(self, ink, t), scale=t.scale, font=t.font)
+                         _ink(self, ink, t), scale=t.scale, font=t.font_for(face))
                 size := t.char_w() * 2
                 bx := tx + w - size - 6
                 over := self._my >= self.y and self._my < self.y + th and self._mx >= bx - 2 and self._mx < tx + w - 4
@@ -345,8 +365,8 @@ struct Tabs : Widget {
                 win.text("×", bx + (size - t.text_w("×")) / 2, self.y + (th - t.line()) / 2,
                          _ink(self, xink, t), scale=t.scale, font=t.font)
             } else {
-                win.text(title, tx + (w - t.text_w(title)) / 2, self.y + (th - t.line()) / 2,
-                         _ink(self, ink, t), scale=t.scale, font=t.font)
+                win.text(title, tx + (w - t.text_w(title, weight=face)) / 2, self.y + (th - t.line()) / 2,
+                         _ink(self, ink, t), scale=t.scale, font=t.font_for(face))
             }
             tx = tx + w
             xs.append(tx)

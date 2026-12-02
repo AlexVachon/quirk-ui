@@ -72,6 +72,7 @@ struct TreeView : Widget {
     roots: List
     selected: TreeNode
     on_select: Callable
+    on_double_click: Callable    // on_double_click(node): a row double-clicked (after its on_select)
     on_expand: Callable
     rows: Int
     flat: Bool
@@ -133,6 +134,7 @@ struct TreeView : Widget {
         self.roots = roots
         self.selected = null
         self.on_select = on_select
+        self.on_double_click = null
         self.on_expand = on_expand
         self.rows = rows
         self.expand = expand
@@ -271,6 +273,7 @@ struct TreeView : Widget {
                     self.toggle(n)
                 }
                 self.select(n)
+                if e.clicks >= 2 and self.on_double_click != null { self.on_double_click(n) }
             }
             return true
         }

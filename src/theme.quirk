@@ -95,7 +95,7 @@ struct Theme {
     ---
     All text in a family of fonts: `files` weight → a font file (or a
     built-in name: "quirk:Inter-Regular") — "regular" needed, "medium",
-    "semibold", "bold" as you have them — at `size` pixels. Widgets with a
+    "semibold", "bold", "italic" as you have them — at `size` pixels. Widgets with a
     `font_size` get the same fonts at their size (font_at).
     ---
     define use_family(self, files: Map, size: Int = 13) -> void {
@@ -195,6 +195,7 @@ define _weight_name(weight: String) -> String {
     if w == "500" or w == "medium" { return "medium" }
     if w == "600" or w == "semibold" or w == "semi-bold" { return "semibold" }
     if w == "700" or w == "800" or w == "900" or w == "bold" { return "bold" }
+    if w == "italic" { return "italic" }
     return "regular"
 }
 

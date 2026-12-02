@@ -2590,3 +2590,41 @@ define test_fonts_freed_on_close() -> void {
     }
     test.assert_eq(ran.length(), 40)
 }
+
+// A tab's title in the theme's "italic" face (Tabs.italic: a preview tab);
+// a tab double-clicked: on_double_click; a tree row double-clicked:
+// on_double_click (its on_select once).
+define test_tabs_italic_and_double_clicks() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.use_family({"regular": "quirk:Inter-Regular", "italic": "quirk:Inter-SemiBold"}, 13)   // (a stand-in face)
+    test.assert_true(app.theme.font_for("italic") != app.theme.font)
+    test.assert_true(app.theme.font_for("Italic") != app.theme.font)
+    doubled := []
+    tabs := ui.Tabs(["Plain", "Preview"], [ui.Label("a"), ui.Label("b")], expand=true)
+    tabs.italic = fn(i) { return Int(i) == 1 }
+    tabs.on_double_click = fn(i) { doubled.append(i) }
+    picked := []
+    twice := []
+    tree := ui.TreeView([ui.TreeNode("file", [], false, "f")], on_select=fn(n) { picked.append(n) }, rows=4)
+    tree.on_double_click = fn(n) { twice.append(n) }
+    app.root = ui.Column([tabs, tree], padding=10, expand=true)
+    app.layout()
+    app.draw()
+    a: Int = tabs._xs[1]
+    b: Int = tabs._xs[2]
+    test.assert_eq(b - a, app.theme.text_w("Preview", weight="italic") + 3 * app.theme.char_w())    // (measured in its face)
+    mouse(app, "mouse_down", a + 5, tabs.y + 5)
+    mouse(app, "mouse_up", a + 5, tabs.y + 5)
+    mouse(app, "mouse_down", a + 5, tabs.y + 5, clicks=2)
+    mouse(app, "mouse_up", a + 5, tabs.y + 5)
+    test.assert_eq(tabs.selected, 1)
+    test.assert_eq(doubled, [1])
+    mouse(app, "mouse_down", tree.x + 20, tree.y + 8)
+    mouse(app, "mouse_up", tree.x + 20, tree.y + 8)
+    mouse(app, "mouse_down", tree.x + 20, tree.y + 8, clicks=2)
+    mouse(app, "mouse_up", tree.x + 20, tree.y + 8)
+    test.assert_eq(picked.length(), 1)
+    test.assert_eq(twice.length(), 1)
+    app.close()
+}
