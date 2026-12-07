@@ -7,6 +7,7 @@ from .util use { mix, _clamp, _max }
 from .theme use { Theme }
 from .widget use { Widget, _focus_ring, _ink, draw_box }
 from .access use { AccessNode }
+from .icons use { draw_icon }
 
 ---
 Text. "\n" starts a new line. `color` -1 uses the theme's text colour;
@@ -75,11 +76,13 @@ when it has the focus and Enter / Space is pressed. `color`: its
 background (-1: the theme's accent); `text_color` (-1: accent_text);
 `weight` of its text ("medium", "semibold", "bold"); `radius` its
 corners (half its height: a pill), `padding` around the text (-1: its
-own), `border` / `border_color`, `font_size` (0: the theme's):
+own), `border` / `border_color`, `font_size` (0: the theme's), `icon`
+(a drawn icon before the text, icons.quirk's: "check"):
 `ui.Button("Update", radius=14, weight="semibold", color=green)`.
 ---
 struct Button : Widget {
     text: String
+    icon: String             // a drawn icon before the text ("": none)
     on_click: Callable
     color: Int
     text_color: Int
@@ -100,9 +103,11 @@ struct Button : Widget {
 
 
     define __init(self, text: String, on_click: Callable = null, expand: Bool = false, color: Int = -1, text_color: Int = -1, weight: String = "",
-                  radius: Int = 0, padding: Int = -1, border: Int = 0, border_color: Int = -1, font_size: Int = 0) -> void {
+                  radius: Int = 0, padding: Int = -1, border: Int = 0, border_color: Int = -1, font_size: Int = 0,
+                  icon: String = "") -> void {
         super().__init()
         self.text = text
+        self.icon = icon
         self.on_click = on_click
         self.focusable = true
         self.expand = expand
@@ -123,6 +128,7 @@ struct Button : Widget {
 
     define measure(self, t: Theme) -> void {
         tw := t.text_w(self.text, self.weight, self.font_size)
+        if self.icon != "" { tw = tw + 16 + (self.text != "" ? 6 : 0) }
         if self.padding >= 0 {
             self.min_w = tw + 2 * self.padding + 2 * self.border
             self.min_h = t.line(self.font_size) + 2 * self.padding + 2 * self.border
@@ -145,7 +151,10 @@ struct Button : Widget {
         draw_box(win, self, t, bg)
         tw := t.text_w(self.text, self.weight, self.font_size)
         ink := self.text_color != -1 ? self.text_color : t.accent_text
-        t.draw_text(win, self.text, self.x + (self.width - tw) / 2, self.y + (self.height - t.line(self.font_size)) / 2,
+        lead := self.icon != "" ? 16 + (self.text != "" ? 6 : 0) : 0
+        x := self.x + (self.width - tw - lead) / 2
+        if lead > 0 { draw_icon(win, self.icon, x + 8, self.y + self.height / 2, 16, _ink(self, ink, t)) }
+        t.draw_text(win, self.text, x + lead, self.y + (self.height - t.line(self.font_size)) / 2,
                     _ink(self, ink, t), weight=self.weight, size=self.font_size)
         if self.focused { _focus_ring(win, self, t) }
     }

@@ -57,6 +57,9 @@ Themes: `ui.dark()` (default) and `ui.light()`, or your own `ui.Theme`;
 Custom drawing: `ui.Canvas(on_draw=fn(win, x, y, w, h) => ...)`.
 Animation: `app.animate(ms, fn(t) => ..., ease="out")`, `ui.lerp`, `ui.ease`.
 Icons in lists / tables: `ui.ListItem("name", icon="file.png")`.
+Drawn icons (sharp at any size): `ui.draw_icon(win, "plus", cx, cy, 16, ink)`
+— "check", "plus", "minus", "discard", "open_file", "refresh", "more"...
+(icons.quirk); a ToolButton's or a Button's `icon` may name one.
 
 @example
 use ui
@@ -87,6 +90,7 @@ from .bars use { ToolButton, Toolbar, StatusBar }
 from .date_picker use { days_in_month, weekday, DatePicker }
 from .color_picker use { hsv_to_color, color_to_hsv, ColorPicker }
 from .tree_view use { TreeNode, TreeView }
+from .icons use { draw_icon, has_icon }
 from .table use { Table }
 from .scroll_view use { ScrollView }
 from .dropdown use { Dropdown }

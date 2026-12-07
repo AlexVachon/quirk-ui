@@ -1,0 +1,134 @@
+---
+Small line icons, drawn (not images): sharp at any size, scale or zoom, in
+any colour — the ones a toolbar, a tree row's actions or a button need
+(after VS Code's codicons). `draw_icon(win, name, cx, cy, size, ink)`
+centres one on (cx, cy), `size` pixels square (16: the usual); `has_icon`
+says whether a name is one: "check", "plus", "minus", "discard" (an undo
+arrow), "open_file" (a page), "refresh", "more" (three dots), "close",
+"chevron_down", "chevron_right", "branch", "sync" (two arrows round).
+---
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+use math
+
+ICON_NAMES := ["check", "plus", "minus", "discard", "open_file", "refresh", "more", "close", "chevron_down", "chevron_right",
+               "branch", "sync"]
+
+--- True if `name` is an icon draw_icon knows. ---
+define has_icon(name: String) -> Bool {
+    return ICON_NAMES.count(name) > 0
+}
+
+---
+The icon `name` centred on (cx, cy), `size` pixels square, in `ink`. An
+unknown name draws nothing.
+---
+define draw_icon(win: window.Window, name: String, cx: Int, cy: Int, size: Int, ink: Int) -> void {
+    p := _Pen(win, cx, cy, size, ink)
+    if name == "check" {
+        p.line(2.5, 8.5, 6.0, 12.0)
+        p.line(6.0, 12.0, 13.5, 4.0)
+    } elif name == "plus" {
+        p.line(8.0, 2.5, 8.0, 13.5)
+        p.line(2.5, 8.0, 13.5, 8.0)
+    } elif name == "minus" {
+        p.line(2.5, 8.0, 13.5, 8.0)
+    } elif name == "discard" {
+        // An undo arrow: pointing left, its tail curving round and back.
+        p.line(3.0, 6.0, 10.0, 6.0)
+        p.arc(10.0, 9.5, 3.5, -90.0, 90.0)
+        p.line(10.0, 13.0, 6.0, 13.0)
+        p.line(3.0, 6.0, 6.0, 3.0)
+        p.line(3.0, 6.0, 6.0, 9.0)
+    } elif name == "open_file" {
+        // A page with its corner folded.
+        p.line(3.5, 1.5, 9.5, 1.5)
+        p.line(9.5, 1.5, 13.0, 5.0)
+        p.line(13.0, 5.0, 13.0, 14.5)
+        p.line(13.0, 14.5, 3.5, 14.5)
+        p.line(3.5, 14.5, 3.5, 1.5)
+        p.line(9.5, 1.5, 9.5, 5.0)
+        p.line(9.5, 5.0, 13.0, 5.0)
+    } elif name == "refresh" {
+        p.arc(8.0, 8.5, 5.0, -60.0, 240.0)
+        // (its head at the arc's start, pointing on round)
+        p.line(10.5, 4.2, 10.7, 1.2)
+        p.line(10.5, 4.2, 13.4, 4.9)
+    } elif name == "more" {
+        p.dot(3.0, 8.0, 1.3)
+        p.dot(8.0, 8.0, 1.3)
+        p.dot(13.0, 8.0, 1.3)
+    } elif name == "close" {
+        p.line(3.5, 3.5, 12.5, 12.5)
+        p.line(12.5, 3.5, 3.5, 12.5)
+    } elif name == "chevron_down" {
+        p.line(3.5, 6.0, 8.0, 10.5)
+        p.line(8.0, 10.5, 12.5, 6.0)
+    } elif name == "chevron_right" {
+        p.line(6.0, 3.5, 10.5, 8.0)
+        p.line(10.5, 8.0, 6.0, 12.5)
+    } elif name == "branch" {
+        p.ring(5.0, 3.5, 1.8)
+        p.ring(5.0, 12.5, 1.8)
+        p.ring(11.5, 5.0, 1.8)
+        p.line(5.0, 5.3, 5.0, 10.7)
+        p.line(11.5, 6.8, 11.5, 7.5)
+        p.arc(8.25, 7.5, 3.25, 0.0, 90.0)
+        p.line(8.25, 10.75, 6.2, 10.9)
+    } elif name == "sync" {
+        p.arc(8.0, 8.0, 5.0, 200.0, 340.0)
+        p.arc(8.0, 8.0, 5.0, 20.0, 160.0)
+        p.line(12.7, 6.3, 13.0, 3.3)
+        p.line(12.7, 6.3, 9.9, 5.6)
+        p.line(3.3, 9.7, 3.0, 12.7)
+        p.line(3.3, 9.7, 6.1, 10.4)
+    }
+}
+
+// Draws in a 16 x 16 box, scaled to the icon's size, its centre on (cx, cy).
+struct _Pen {
+    win: window.Window
+    x0: Double
+    y0: Double
+    k: Double
+    w: Double
+    ink: Int
+
+    define __init(self, win: window.Window, cx: Int, cy: Int, size: Int, ink: Int) -> void {
+        self.win = win
+        self.k = Double(size) / 16.0
+        self.x0 = Double(cx) - 8.0 * self.k
+        self.y0 = Double(cy) - 8.0 * self.k
+        self.w = self.k < 1.0 ? 1.0 : 1.2 * self.k
+        self.ink = ink
+    }
+
+    define line(self, x1: Double, y1: Double, x2: Double, y2: Double) -> void {
+        self.win.smooth_line(self.x0 + x1 * self.k, self.y0 + y1 * self.k, self.x0 + x2 * self.k, self.y0 + y2 * self.k, self.ink, width=self.w)
+    }
+
+    // An arc of the circle at (cx, cy), radius r, from `a1` to `a2` degrees
+    // (0: right, 90: down — the screen's way round).
+    define arc(self, cx: Double, cy: Double, r: Double, a1: Double, a2: Double) -> void {
+        steps := 12
+        px := cx + r * math.cos(a1 * math.pi() / 180.0)
+        py := cy + r * math.sin(a1 * math.pi() / 180.0)
+        for i in 1..(steps + 1) {
+            a := (a1 + (a2 - a1) * Double(i) / Double(steps)) * math.pi() / 180.0
+            nx := cx + r * math.cos(a)
+            ny := cy + r * math.sin(a)
+            self.line(px, py, nx, ny)
+            px = nx
+            py = ny
+        }
+    }
+
+    define dot(self, x: Double, y: Double, r: Double) -> void {
+        self.win.smooth_circle(self.x0 + x * self.k, self.y0 + y * self.k, r * self.k, self.ink)
+    }
+
+    define ring(self, x: Double, y: Double, r: Double) -> void {
+        self.win.smooth_circle(self.x0 + x * self.k, self.y0 + y * self.k, r * self.k, self.ink, fill=false, border=self.w)
+    }
+}

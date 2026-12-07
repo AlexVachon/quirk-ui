@@ -7,6 +7,7 @@ from .util use { mix, _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { Widget, _clip_pop, _clip_push, _ink }
 from .access use { AccessNode }
+from .icons use { draw_icon }
 
 ---
 One node of a `ui.TreeView`: `text`, `children` (TreeNodes), whether it's
@@ -67,6 +68,16 @@ chevrons, and a click on a parent opens / closes it. `row_height`,
 `[text, colour]` (a badge before the name: "Q", "{}") or null — fine-tune
 either look; `background` fills it (-1: the theme's input colour, or
 nothing when flat).
+
+Flat rows can say more, as VS Code's Source Control does: `detail` —
+`fn(node)` giving a dimmed text after the name ("" for none: a file's
+folder); `decoration` — `fn(node)` giving `[text, colour]` or `[text,
+colour, style]` at the row's right end (null: none), style "tint" (the
+name in that colour too: a file's "M") or "pill" (the text on a rounded
+patch of that colour: a count); `actions` — `fn(node)` giving `[[icon,
+tooltip, on_click], ...]`, buttons (icons.quirk's names: "plus",
+"discard"...) shown at the right of the row under the mouse and of the
+selected one; a click on one runs its `on_click()`, not the row's.
 ---
 struct TreeView : Widget {
     roots: List
@@ -80,8 +91,12 @@ struct TreeView : Widget {
     guides: Bool
     icon: Callable
     background: Int
+    detail: Callable         // fn(node) -> a dimmed text after the name ("": none); flat only
+    decoration: Callable     // fn(node) -> [text, colour(, "tint" / "pill")] at the right end (null: none); flat only
+    actions: Callable        // fn(node) -> [[icon, tooltip, on_click], ...] on the hovered / selected row; flat only
     _top: Int
     _ind: Int
+    _act_boxes: List         // the action buttons the last draw showed: [x, y, w, h, tooltip, on_click]
     define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
         if node.data == null or not self.enabled { return false }
         tn: TreeNode = node.data
@@ -143,6 +158,10 @@ struct TreeView : Widget {
         self.guides = guides
         self.icon = icon
         self.background = background
+        self.detail = null
+        self.decoration = null
+        self.actions = null
+        self._act_boxes = []
         self._top = 0
         self._ind = indent
         self.focusable = true
@@ -262,6 +281,12 @@ struct TreeView : Widget {
             return true
         }
         if e.kind == "mouse_down" and e.button == 1 {
+            act := self._action_at(e.x, e.y)
+            if act != null {
+                go: Callable = act[5]
+                go()
+                return true
+            }
             row := (e.y - self.y - self._pad()) / self._row_h()
             i := self._top + row
             if row >= 0 and i < vis.length() {
@@ -318,6 +343,83 @@ struct TreeView : Widget {
         return true
     }
 
+    // The action button the last draw showed at (px, py) (null: none).
+    define _action_at(self, px: Int, py: Int) -> List {
+        for x in self._act_boxes {
+            b: List = x
+            bx: Int = b[0]
+            by: Int = b[1]
+            bw: Int = b[2]
+            bh: Int = b[3]
+            if px >= bx and px < bx + bw and py >= by and py < by + bh { return b }
+        }
+        return null
+    }
+
+    --- An action button's tooltip under the point, else the tree's own. ---
+    define tooltip_at(self, px: Int, py: Int) -> String {
+        b := self._action_at(px, py)
+        return b != null ? String(b[4]) : self.tooltip
+    }
+
+    --- A hand over an action button. ---
+    define pointer_at(self, px: Int, py: Int) -> String {
+        return self._action_at(px, py) != null ? "hand" : ""
+    }
+
+    // A flat row's right part — its decoration, then (hovered / selected) its
+    // actions, right to left from `right`; where the name's room ends.
+    define _draw_row_end(self, win: window.Window, t: Theme, n: TreeNode, ry: Int, rh: Int, right: Int, show_actions: Bool,
+                         base: Int) -> List {
+        tint := -1
+        ty := ry + (rh - t.line()) / 2
+        if self.decoration != null {
+            got := self.decoration(n)
+            if got != null {
+                d: List = got
+                text := String(d[0])
+                color: Int = d[1]
+                style := d.length() > 2 ? String(d[2]) : ""
+                tw := t.text_w(text)
+                if style == "pill" {
+                    ph := _min(rh - 4, t.line() + 2)
+                    pw := _max(tw + 10, ph)
+                    px := right - pw
+                    win.round_rect(Double(px), Double(ry + (rh - ph) / 2), Double(pw), Double(ph), Double(ph) / 2.0, color)
+                    win.text(text, px + (pw - tw) / 2, ty, _ink(self, t.text, t), scale=t.scale, font=t.font)
+                    right = px - 6
+                } else {
+                    w := _max(tw, t.char_w())
+                    win.text(text, right - w + (w - tw) / 2, ty, _ink(self, color, t), scale=t.scale, font=t.font)
+                    right = right - w - 8
+                    if style == "tint" { tint = color }
+                }
+            }
+        }
+        if show_actions and self.actions != null {
+            got := self.actions(n)
+            if got != null {
+                acts: List = got
+                m := win.mouse()
+                k := acts.length() - 1
+                while k >= 0 {
+                    a: List = acts[k]
+                    bw := _min(22, rh)
+                    bx := right - bw
+                    by := ry + (rh - bw) / 2
+                    if m.0 >= bx and m.0 < bx + bw and m.1 >= by and m.1 < by + bw {
+                        win.round_rect(Double(bx), Double(by), Double(bw), Double(bw), 4.0, mix(base, t.text, 16))
+                    }
+                    draw_icon(win, String(a[0]), bx + bw / 2, by + bw / 2, 16, _ink(self, t.text, t))
+                    self._act_boxes.append([bx, by, bw, bw, String(a[1]), a[2]])
+                    right = bx - 2
+                    k = k - 1
+                }
+            }
+        }
+        return [right, tint]
+    }
+
     // The badge `icon(node)` gives, at tx; where the name starts.
     define _draw_icon(self, win: window.Window, t: Theme, n: TreeNode, tx: Int, ry: Int, rh: Int) -> Int {
         if self.icon == null { return tx }
@@ -350,6 +452,8 @@ struct TreeView : Widget {
             }
         }
         guide := mix(base, t.text, 14)
+        self._act_boxes = []
+        right_end := self.x + self.width - 6 - (vis.length() > shown ? 8 : 0)
         _clip_push(win, self.x, self.y, self.width, self.height)
         i := self._top
         while i < vis.length() and i < self._top + shown {
@@ -387,7 +491,22 @@ struct TreeView : Widget {
                 }
             }
             tx := self._draw_icon(win, t, n, ax + 16, ry, rh)
-            win.text(n.text, tx, ry + (rh - t.line()) / 2, ink, scale=t.scale, font=t.font)
+            if self.detail == null and self.decoration == null and self.actions == null {
+                win.text(n.text, tx, ry + (rh - t.line()) / 2, ink, scale=t.scale, font=t.font)
+            } else {
+                ends := self._draw_row_end(win, t, n, ry, rh, right_end, n == self.selected or i - self._top == hover_row, base)
+                room: Int = ends[0]
+                tint: Int = ends[1]
+                _clip_push(win, tx, ry, _max(0, room - tx), rh)
+                win.text(n.text, tx, ry + (rh - t.line()) / 2, tint != -1 ? _ink(self, tint, t) : ink, scale=t.scale, font=t.font)
+                if self.detail != null {
+                    more := String(self.detail(n))
+                    if more != "" {
+                        win.text(more, tx + t.text_w(n.text) + t.char_w(), ry + (rh - t.line()) / 2, _ink(self, t.muted, t), scale=t.scale, font=t.font)
+                    }
+                }
+                _clip_pop(win)
+            }
             i = i + 1
         }
         _clip_pop(win)

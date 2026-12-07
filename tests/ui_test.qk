@@ -1958,6 +1958,83 @@ define test_title_bar() -> void {
     test.assert_false(app.is_open())
 }
 
+// Rows that say more (Source Control's): a dimmed detail, a decoration at
+// the right end tinting the name, a pill; actions on the selected row — a
+// click on one runs it (not the row's on_select), its tooltip, a hand.
+define test_tree_view_row_actions() -> void {
+    if not window.available() { return }
+    app := new_app()
+    group := ui.TreeNode("Changes", [ui.TreeNode("a.qk", data="a")], expanded=true)
+    picked := []
+    ran := []
+    green := window.hex("#73c991")
+    tree := ui.TreeView([group], flat=true, row_height=22, expand=true, on_select=fn(n) {
+        node: ui.TreeNode = n
+        picked.append(node.text)
+    })
+    tree.detail = fn(n) {
+        node: ui.TreeNode = n
+        return node.data != null ? "src/widget" : ""
+    }
+    tree.decoration = fn(n) {
+        node: ui.TreeNode = n
+        return node.data != null ? ["U", green, "tint"] : ["1", window.hex("#4d4d4d"), "pill"]
+    }
+    tree.actions = fn(n) {
+        node: ui.TreeNode = n
+        if node.data == null { return [["plus", "Stage All Changes", fn() { ran.append("all") }]] }
+        return [["discard", "Discard Changes", fn() { ran.append("discard") }], ["plus", "Stage Changes", fn() { ran.append("stage") }]]
+    }
+    app.root = ui.Column([tree], padding=0, expand=true)
+    app.layout()
+    click(app, tree.x + 40, tree.y + 22 + 5)                     // the file row: selected
+    test.assert_eq(picked, ["a.qk"])
+    app.draw()                                                   // (its actions drawn: where they are now known)
+    test.assert_eq(tree._act_boxes.length(), 2)
+    b: List = tree._act_boxes[0]                                 // the rightmost (drawn first): Stage
+    bx: Int = b[0]
+    by: Int = b[1]
+    test.assert_eq(tree.tooltip_at(bx + 5, by + 5), "Stage Changes")
+    test.assert_eq(tree.pointer_at(bx + 5, by + 5), "hand")
+    click(app, bx + 5, by + 5)
+    test.assert_eq(ran, ["stage"])
+    test.assert_eq(picked, ["a.qk"])                             // (not picked again)
+    // The name tinted green, somewhere along its row.
+    found := false
+    x := tree.x + 30
+    while x < tree.x + 70 and not found {
+        y := tree.y + 22
+        while y < tree.y + 44 and not found {
+            px := app.win.pixel(x, y)
+            ch := window.channels(px)
+            if Int(ch[1]) > 150 and Int(ch[0]) < 150 { found = true }
+            y = y + 1
+        }
+        x = x + 1
+    }
+    test.assert_true(found)
+    app.close()
+}
+
+// The drawn icons: known names, ink where an icon is, nothing for an unknown one.
+define test_drawn_icons() -> void {
+    test.assert_true(ui.has_icon("plus"))
+    test.assert_false(ui.has_icon("nope"))
+    if not window.available() { return }
+    app := new_app()
+    app.win.clear(window.black())
+    ui.draw_icon(app.win, "plus", 20, 20, 16, window.white())
+    test.assert_true(app.win.pixel(20, 20) != 0)
+    ui.draw_icon(app.win, "nope", 60, 20, 16, window.white())
+    test.assert_eq(app.win.pixel(60, 20), 0)
+    b := ui.Button("Commit", icon="check")
+    plain := ui.Button("Commit")
+    b.measure(app.theme)
+    plain.measure(app.theme)
+    test.assert_eq(b.min_w, plain.min_w + 22)
+    app.close()
+}
+
 // The side-bar look: a click opens a folder (on_expand first, to fill it),
 // rows from the top edge, a badge from `icon`.
 define test_tree_view_flat() -> void {

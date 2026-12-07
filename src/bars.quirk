@@ -8,6 +8,7 @@ from .theme use { Theme }
 from .widget use { tooltip, Widget, _focus_ring, _ink }
 from .layout use { Row }
 from .access use { AccessNode }
+from .icons use { has_icon, draw_icon }
 
 ---
 A button for a `ui.Toolbar`: an `icon` (an image file — PNG, JPEG, BMP,
@@ -106,7 +107,7 @@ struct ToolButton : Widget {
         }
         x := self.x + 6
         if self.icon.length() > 0 {
-            if self._img == null and not self._img_failed {
+            if self._img == null and not self._img_failed and not has_icon(self.icon) {
                 try {
                     self._img = win.load_image(self.icon)
                 } catch (window.WindowError) {
@@ -115,7 +116,9 @@ struct ToolButton : Widget {
             }
             sz := self._icon_size(t)
             iy := self.y + (self.height - sz) / 2
-            if self._img != null {
+            if has_icon(self.icon) {
+                draw_icon(win, self.icon, x + sz / 2, iy + sz / 2, sz, _ink(self, t.text, t))
+            } elif self._img != null {
                 alpha := 255
                 if not self.enabled { alpha = 90 }
                 win.image(self._img, x, iy, width=sz, height=sz, alpha=alpha)
