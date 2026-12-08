@@ -10,6 +10,7 @@ from .access use { AccessNode }
 from .icons use { draw_icon, has_icon }
 from .tree_drag use { _tree_drop_place, _tree_drop_box }
 from .tree_edit use { _RowEdit, _row_edit_handle, _row_edit_draw }
+from .tree_scroll use { _tree_bar_press, _tree_bar_drag }
 
 ---
 One node of a `ui.TreeView`: `text`, `children` (TreeNodes), whether it's
@@ -116,6 +117,7 @@ struct TreeView : Widget {
     _dragged: Any            // what the drag from it carries (null: none, or from elsewhere)
     _edit: _RowEdit          // the row edited in place (null: none)
     _top: Int
+    _bar_grab: Int           // the scrollbar held: where on its thumb (-1: not held; tree_scroll.quirk)
     _ind: Int
     _act_boxes: List         // the action buttons the last draw showed: [x, y, w, h, tooltip, on_click]
     define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
@@ -191,6 +193,7 @@ struct TreeView : Widget {
         self.actions = null
         self._act_boxes = []
         self._top = 0
+        self._bar_grab = -1
         self._ind = indent
         self.focusable = true
     }
@@ -380,6 +383,16 @@ struct TreeView : Widget {
     define handle(self, e: window.Event) -> Bool {
         if not self.enabled { return false }
         if self._edit != null and _row_edit_handle(self, e) { return true }
+        // The scrollbar held: it has the mouse until let go (no row is clicked).
+        if self._bar_grab >= 0 {
+            if e.kind == "mouse_move" { _tree_bar_drag(self, e.y) }
+            if e.kind == "mouse_up" { self._bar_grab = -1 }
+            if e.kind == "mouse_move" or e.kind == "mouse_up" { return true }
+        }
+        if e.kind == "mouse_down" and e.button == 1 and _tree_bar_press(self, e.x, e.y) {
+            self._press = null                               // (a drag of the bar isn't a row's)
+            return true
+        }
         if e.kind == "mouse_down" and e.button == 1 { self._press = self.node_at(e.x, e.y) }
         vis := self.visible_nodes()
         // A right-click selects its row for the context menu — quietly: no
@@ -624,7 +637,7 @@ struct TreeView : Widget {
         }
         _clip_pop(win)
         if self._edit != null { _row_edit_draw(self, win, t, right_end) }
-        if vis.length() > shown and self.hovered {
+        if vis.length() > shown and (self.hovered or self._bar_grab >= 0) {
             bar := _max(16, self.height * shown / vis.length())
             by := self.y + (self.height - bar) * self._top / _max(1, most)
             win.rect(self.x + self.width - 8, by, 8, bar, mix(base, t.text, 22))

@@ -1,0 +1,67 @@
+---
+A TreeView's scrollbar held and dragged (the wheel scrolls it too): a press
+on the thumb drags it from where it was taken, one on the track jumps
+there and drags from the thumb's middle. The bar is the right 8 pixels
+while there are more rows than shown (drawn when hovered).
+---
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+
+// The bar's hit width (pixels from the tree's right edge).
+_BAR_W := 8
+
+---
+`tree`'s bar now: [track_y, track_h, thumb_y, thumb_h, most] — `most` the
+highest first row — or null when every row is shown.
+---
+define _tree_bar(tree: Any) -> List {
+    vis: List = tree.visible_nodes()               // (typed: an untyped .length() was String's before 7.112.0)
+    rows := vis.length()
+    shown: Int = tree._shown()
+    if rows <= shown { return null }
+    most := rows - shown
+    top: Int = tree._top
+    flat := Bool(tree.flat)
+    ty: Int = tree.y
+    th: Int = tree.height
+    if not flat {
+        ty = ty + 2
+        th = th - 4
+    }
+    bar := th * shown / rows
+    bar = bar < (flat ? 16 : 8) ? (flat ? 16 : 8) : bar
+    by := ty + (th - bar) * top / (most < 1 ? 1 : most)
+    return [ty, th, by, bar, most]
+}
+
+--- A press at (px, py): on the bar, it's held (true; the rows don't get it). ---
+define _tree_bar_press(tree: Any, px: Int, py: Int) -> Bool {
+    if px < Int(tree.x) + Int(tree.width) - _BAR_W or px >= Int(tree.x) + Int(tree.width) { return false }
+    b := _tree_bar(tree)
+    if b == null { return false }
+    by: Int = b[2]
+    bar: Int = b[3]
+    if py >= by and py < by + bar {
+        tree._bar_grab = py - by
+    } else {
+        tree._bar_grab = bar / 2
+        _tree_bar_drag(tree, py)
+    }
+    return true
+}
+
+--- The held bar dragged to `py`: the rows scrolled with it. ---
+define _tree_bar_drag(tree: Any, py: Int) -> void {
+    b := _tree_bar(tree)
+    if b == null { return }
+    ty: Int = b[0]
+    th: Int = b[1]
+    bar: Int = b[3]
+    most: Int = b[4]
+    room := th - bar
+    if room < 1 { room = 1 }
+    rel := py - Int(tree._bar_grab) - ty
+    if rel < 0 { rel = 0 }
+    if rel > room { rel = room }
+    tree._top = (rel * most + room / 2) / room
+}

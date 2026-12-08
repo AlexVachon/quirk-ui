@@ -24,7 +24,8 @@ Widgets:
   `ui.Dropdown(options, selected=0, on_change=fn(i, item) => ...)`
 Menus:
   `ui.MenuBar(["File"], [ui.Menu([ui.MenuItem("Open", on_click=fn() => ...)])])`
-  `widget.context_menu = ui.Menu([...])` — opened by a right-click
+  `widget.context_menu = ui.Menu([...])` — opened by a right-click; a widget
+  that takes the click itself says so in `wants_right_click(px, py)`
 Dialogs: `ui.FileDialog(mode="open"|"save"|"folder", dir=, on_pick=fn(path) => ...).show()`
 More: `ui.DatePicker(year, month, day)`, `ui.SplitView(a, b, vertical=)`,
   `ui.Toolbar([ui.ToolButton("Save", icon="save.png", on_click=)])`,

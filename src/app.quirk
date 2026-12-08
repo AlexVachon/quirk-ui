@@ -840,6 +840,17 @@ struct App {
                 }
                 i = i - 1
             }
+            // No menu: the innermost that wants the click itself gets it (and its release).
+            i = path.length() - 1
+            while i >= 0 {
+                w: Widget = path[i]
+                if w.enabled and w.wants_right_click(e.x, e.y) {
+                    self._capture = w
+                    w.handle(e)
+                    return
+                }
+                i = i - 1
+            }
             return
         }
         if k == "mouse_down" and e.button == 1 {

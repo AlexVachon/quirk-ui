@@ -92,6 +92,15 @@ struct Widget {
         return self.context_menu
     }
 
+    ---
+    True if a right-click at (px, py) is for it to handle (no menu opens
+    then): a terminal whose program has the mouse. False by default (a
+    right-click only opens menus).
+    ---
+    define wants_right_click(self, px: Int, py: Int) -> Bool {
+        return false
+    }
+
     --- Work out `min_w` / `min_h` (containers measure their children first). ---
     define measure(self, t: Theme) -> void {
     }

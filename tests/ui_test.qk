@@ -2857,3 +2857,96 @@ define test_file_icons() -> void {
     test.assert_true(found)
     app.close()
 }
+
+// ───── v1.31.0: a right-click a widget takes itself ─────
+struct _RightClicky : ui.Widget {
+    got: List
+    wants: Bool
+
+    define __init(self) -> void {
+        super().__init()
+        self.got = []
+        self.wants = true
+        self.min_w = 50
+        self.min_h = 30
+    }
+
+    define wants_right_click(self, px: Int, py: Int) -> Bool {
+        return self.wants
+    }
+
+    define handle(self, e: window.Event) -> Bool {
+        self.got.append(e.kind + " " + String(e.button))
+        return true
+    }
+}
+
+define test_wants_right_click() -> void {
+    if not window.available() { return }
+    app := new_app()
+    w := _RightClicky()
+    app.root = ui.Column([w], padding=0)
+    app.layout()
+    right_click(app, w.x + 5, w.y + 5)
+    up := ev("mouse_up")
+    up.x = w.x + 5
+    up.y = w.y + 5
+    up.button = 3
+    app.dispatch(up)
+    test.assert_eq(w.got, ["mouse_down 3", "mouse_up 3"])
+    w.got = []
+    w.wants = false
+    right_click(app, w.x + 5, w.y + 5)
+    test.assert_eq(w.got.length(), 0)                       // (a right-click only opens menus)
+    w.wants = true
+    w.context_menu = ui.Menu([ui.MenuItem("A")])
+    right_click(app, w.x + 5, w.y + 5)
+    test.assert_eq(w.got, ["mouse_down 3"])                 // the menu's: seen first, then the menu
+}
+
+// ───── v1.31.0: a tree's scrollbar held and dragged ─────
+define _bar_mouse(app: ui.App, kind: String, x: Int, y: Int) -> void {
+    e := ev(kind)
+    e.x = x
+    e.y = y
+    e.button = 1
+    e.left = kind != "mouse_up"
+    app.dispatch(e)
+}
+
+define test_tree_scrollbar_drag() -> void {
+    if not window.available() { return }
+    for flat in [true, false] {
+        app := new_app()
+        nodes := []
+        i := 0
+        while i < 100 {
+            nodes.append(ui.TreeNode("row " + String(i)))
+            i = i + 1
+        }
+        picked := []
+        tree := ui.TreeView(nodes, on_select=fn(n) { picked.append(n.text) }, flat=Bool(flat), row_height=20, expand=true)
+        app.root = ui.Column([tree], padding=0, expand=true)
+        app.layout()
+        app.draw()
+        test.assert_eq(tree._top, 0)
+        bx := tree.x + tree.width - 3
+        // Hold the thumb (at the top) and drag it half the tree down: about half the rows.
+        _bar_mouse(app, "mouse_down", bx, tree.y + 6)
+        _bar_mouse(app, "mouse_move", bx, tree.y + 6 + tree.height / 2)
+        test.assert_true(tree._top > 30 and tree._top < 60, msg=String(tree._top))
+        _bar_mouse(app, "mouse_move", bx, tree.y + tree.height + 50)               // past the end: the last rows
+        test.assert_eq(tree._top, 100 - tree._shown())
+        _bar_mouse(app, "mouse_up", bx, tree.y + tree.height + 50)
+        _bar_mouse(app, "mouse_move", bx, tree.y)                                   // let go: moves don't scroll
+        test.assert_eq(tree._top, 100 - tree._shown())
+        // A click on the track: there.
+        _bar_mouse(app, "mouse_down", bx, tree.y + 4)
+        _bar_mouse(app, "mouse_up", bx, tree.y + 4)
+        test.assert_eq(tree._top, 0)
+        test.assert_eq(picked.length(), 0)                                      // (no row was clicked)
+        // Left of the bar: a row.
+        click(app, tree.x + 20, tree.y + 30)
+        test.assert_eq(picked.length(), 1)
+    }
+}
