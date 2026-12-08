@@ -2016,6 +2016,32 @@ define test_tree_view_row_actions() -> void {
     app.close()
 }
 
+// A row's highlight: the patch behind its characters [start, end), none elsewhere.
+define test_tree_view_highlight() -> void {
+    if not window.available() { return }
+    app := new_app()
+    tree := ui.TreeView([ui.TreeNode("abc MATCH xyz")], flat=true, row_height=22, expand=true)
+    red := window.hex("#ff0000")
+    tree.highlight = fn(n) { return [4, 9, red] }
+    app.root = ui.Column([tree], padding=0, expand=true)
+    app.layout()
+    app.draw()
+    t := app.theme
+    tx := tree.x + 6 + 16                                        // (no icon: the text starts there)
+    inside := tx + t.text_w("abc ") + t.text_w("MATCH") / 2
+    before := tx + t.text_w("ab")
+    reddish := fn(x) {
+        ch := window.channels(app.win.pixel(Int(x), tree.y + 5))
+        return Int(ch[0]) > 200 and Int(ch[1]) < 60 and Int(ch[2]) < 60
+    }
+    test.assert_true(reddish(inside))
+    test.assert_false(reddish(before))
+    tree.highlight = fn(n) { return null }                      // (none: nothing painted)
+    app.draw()
+    test.assert_false(reddish(inside))
+    app.close()
+}
+
 // The drawn icons: known names, ink where an icon is, nothing for an unknown one.
 define test_drawn_icons() -> void {
     test.assert_true(ui.has_icon("plus"))

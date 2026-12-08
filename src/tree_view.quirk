@@ -78,6 +78,9 @@ patch of that colour: a count); `actions` — `fn(node)` giving `[[icon,
 tooltip, on_click], ...]`, buttons (icons.quirk's names: "plus",
 "discard"...) shown at the right of the row under the mouse and of the
 selected one; a click on one runs its `on_click()`, not the row's.
+`highlight` — `fn(node)` giving `[start, end]` (or `[start, end,
+colour]`) of its text, painted behind those characters (a search's
+match), or null.
 ---
 struct TreeView : Widget {
     roots: List
@@ -94,6 +97,7 @@ struct TreeView : Widget {
     detail: Callable         // fn(node) -> a dimmed text after the name ("": none); flat only
     decoration: Callable     // fn(node) -> [text, colour(, "tint" / "pill")] at the right end (null: none); flat only
     actions: Callable        // fn(node) -> [[icon, tooltip, on_click], ...] on the hovered / selected row; flat only
+    highlight: Callable      // fn(node) -> [start, end(, colour)] of its text painted behind (null: none); flat only
     _top: Int
     _ind: Int
     _act_boxes: List         // the action buttons the last draw showed: [x, y, w, h, tooltip, on_click]
@@ -160,6 +164,7 @@ struct TreeView : Widget {
         self.background = background
         self.detail = null
         self.decoration = null
+        self.highlight = null
         self.actions = null
         self._act_boxes = []
         self._top = 0
@@ -491,6 +496,7 @@ struct TreeView : Widget {
                 }
             }
             tx := self._draw_icon(win, t, n, ax + 16, ry, rh)
+            if self.highlight != null { _draw_highlight(win, t, n.text, self.highlight(n), tx, ry, rh, base) }
             if self.detail == null and self.decoration == null and self.actions == null {
                 win.text(n.text, tx, ry + (rh - t.line()) / 2, ink, scale=t.scale, font=t.font)
             } else {
@@ -568,4 +574,22 @@ struct TreeView : Widget {
             win.rect(self.x + self.width - 5, by, 3, bar, t.muted)
         }
     }
+}
+
+// A flat row's highlighted part (TreeView.highlight's [start, end(,
+// colour)]): a patch behind those characters — VS Code's search match
+// orange, faint over the row's colour, by default.
+define _draw_highlight(win: window.Window, t: Theme, text: String, got: Any, tx: Int, ry: Int, rh: Int, base: Int) -> void {
+    if got == null { return }
+    r: List = got
+    if r.length() < 2 { return }
+    a: Int = r[0]
+    b: Int = r[1]
+    if a < 0 { a = 0 }
+    if b > text.length() { b = text.length() }
+    if b <= a { return }
+    colour := r.length() > 2 ? Int(r[2]) : mix(base, 0xea5c00, 38)
+    x := tx + t.text_w(text.substring(0, a))
+    w := t.text_w(text.substring(a, b))
+    win.round_rect(x - 1, ry + 3, w + 2, rh - 6, 3, colour)
 }

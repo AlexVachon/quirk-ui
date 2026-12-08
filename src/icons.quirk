@@ -5,7 +5,9 @@ any colour — the ones a toolbar, a tree row's actions or a button need
 centres one on (cx, cy), `size` pixels square (16: the usual); `has_icon`
 says whether a name is one: "check", "plus", "minus", "discard" (an undo
 arrow), "open_file" (a page), "refresh", "more" (three dots), "close",
-"chevron_down", "chevron_right", "branch", "sync" (two arrows round).
+"chevron_down", "chevron_right", "branch", "sync" (two arrows round),
+"collapse_all" (a box with a minus over another), "clear_all" (lines and
+a cross: clear the results).
 ---
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
@@ -13,7 +15,7 @@ use window
 use math
 
 ICON_NAMES := ["check", "plus", "minus", "discard", "open_file", "refresh", "more", "close", "chevron_down", "chevron_right",
-               "branch", "sync"]
+               "branch", "sync", "collapse_all", "clear_all"]
 
 --- True if `name` is an icon draw_icon knows. ---
 define has_icon(name: String) -> Bool {
@@ -83,6 +85,22 @@ define draw_icon(win: window.Window, name: String, cx: Int, cy: Int, size: Int, 
         p.line(12.7, 6.3, 9.9, 5.6)
         p.line(3.3, 9.7, 3.0, 12.7)
         p.line(3.3, 9.7, 6.1, 10.4)
+    } elif name == "collapse_all" {
+        // A box with a minus in it, another behind it (its top and right edges).
+        p.line(2.5, 5.5, 10.5, 5.5)
+        p.line(10.5, 5.5, 10.5, 13.5)
+        p.line(10.5, 13.5, 2.5, 13.5)
+        p.line(2.5, 13.5, 2.5, 5.5)
+        p.line(4.5, 9.5, 8.5, 9.5)
+        p.line(5.5, 2.5, 13.5, 2.5)
+        p.line(13.5, 2.5, 13.5, 10.5)
+    } elif name == "clear_all" {
+        // Three lines (a list), a cross after the last.
+        p.line(2.0, 4.0, 14.0, 4.0)
+        p.line(2.0, 8.0, 14.0, 8.0)
+        p.line(2.0, 12.0, 8.0, 12.0)
+        p.line(10.5, 10.0, 14.0, 13.5)
+        p.line(14.0, 10.0, 10.5, 13.5)
     }
 }
 
