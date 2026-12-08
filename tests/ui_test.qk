@@ -2818,3 +2818,41 @@ define test_tabs_italic_and_double_clicks() -> void {
     test.assert_eq(twice.length(), 1)
     app.close()
 }
+
+define test_file_icons() -> void {
+    test.assert_eq(String(ui.file_icon("main.qk")[0]), "file_quirk")
+    test.assert_eq(String(ui.file_icon("README.MD")[0]), "file_markdown")
+    test.assert_eq(String(ui.file_icon("quirk.toml")[0]), "file_config")
+    test.assert_eq(String(ui.file_icon("LICENSE")[0]), "file_license")
+    test.assert_eq(String(ui.file_icon("license.txt")[0]), "file_license")
+    test.assert_eq(String(ui.file_icon(".gitignore")[0]), "file_git")
+    test.assert_eq(String(ui.file_icon("Makefile")[0]), "file_config")
+    test.assert_eq(String(ui.file_icon("a.tar.gz")[0]), "file_archive")
+    test.assert_eq(String(ui.file_icon("notes")[0]), "file")
+    test.assert_eq(String(ui.file_icon("x.unknown")[0]), "file")
+    for n in ["file", "file_quirk", "file_json", "file_git"] {
+        test.assert_true(ui.has_icon(String(n)))
+        test.assert_true(ui.has_file_icon(String(n)))
+    }
+    test.assert_false(ui.has_file_icon("plus"))
+    if not window.available() { return }
+    // A tree whose icon() names a drawn icon: drawn (pixels in its colour), not written.
+    app := ui.App("t", 200, 80, headless=true)
+    tree := ui.TreeView([ui.TreeNode("a.json", data="a.json")], flat=true,
+                        icon=fn(n) { return ui.file_icon("a.json") })
+    app.root = tree
+    app.layout()
+    app.draw()
+    found := false                                     // (json's yellow: anti-aliased, so roughly)
+    for y: Int in tree.y..(tree.y + 22) {
+        for x: Int in tree.x..(tree.x + 60) {
+            px := app.win.pixel(x, y)
+            r := (px / 65536) % 256
+            g := (px / 256) % 256
+            b := px % 256
+            if r > 140 and g > 140 and b < 110 { found = true }
+        }
+    }
+    test.assert_true(found)
+    app.close()
+}

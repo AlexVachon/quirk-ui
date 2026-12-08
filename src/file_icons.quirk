@@ -1,0 +1,199 @@
+---
+File icons, drawn like icons.quirk's (sharp at any size or zoom), for a
+file tree or a tab: `file_icon(name)` gives `[icon, colour]` for a file
+named `name` — by its name ("LICENSE", ".gitignore", "Makefile") or its
+extension — ready for `TreeView(icon=)` (a name that's a drawn icon is
+drawn, not written). The icons: "file" (a page: anything else),
+"file_quirk", "file_markdown", "file_text", "file_json", "file_config"
+(a gear: toml, yaml, ini...), "file_lock", "file_code" (</>: py, js,
+html...), "file_c", "file_cpp", "file_h", "file_css", "file_shell",
+"file_image", "file_font", "file_archive", "file_license", "file_git".
+---
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+use math
+from .icons use { _Pen }
+
+FILE_ICON_NAMES := ["file", "file_quirk", "file_markdown", "file_text", "file_json", "file_config", "file_lock",
+                    "file_code", "file_c", "file_cpp", "file_h", "file_css", "file_shell", "file_image",
+                    "file_font", "file_archive", "file_license", "file_git"]
+
+// By extension: [icon, colour] (the colours after VS Code's Seti icons).
+_BY_EXT := {
+    "qk": ["file_quirk", "#a074c4"], "quirk": ["file_quirk", "#a074c4"],
+    "md": ["file_markdown", "#519aba"], "markdown": ["file_markdown", "#519aba"],
+    "txt": ["file_text", "#8b8d98"], "log": ["file_text", "#8b8d98"], "csv": ["file_text", "#8dc149"],
+    "json": ["file_json", "#cbcb41"], "jsonc": ["file_json", "#cbcb41"],
+    "toml": ["file_config", "#9da5b4"], "yml": ["file_config", "#cb6b6b"], "yaml": ["file_config", "#cb6b6b"],
+    "ini": ["file_config", "#9da5b4"], "cfg": ["file_config", "#9da5b4"], "conf": ["file_config", "#9da5b4"],
+    "env": ["file_config", "#cbcb41"],
+    "lock": ["file_lock", "#8b8d98"],
+    "c": ["file_c", "#519aba"], "h": ["file_h", "#a074c4"],
+    "cpp": ["file_cpp", "#f34b7d"], "cc": ["file_cpp", "#f34b7d"], "cxx": ["file_cpp", "#f34b7d"],
+    "hpp": ["file_h", "#f34b7d"], "hh": ["file_h", "#f34b7d"],
+    "py": ["file_code", "#3d8fd1"], "js": ["file_code", "#cbcb41"], "mjs": ["file_code", "#cbcb41"],
+    "ts": ["file_code", "#519aba"], "tsx": ["file_code", "#519aba"], "jsx": ["file_code", "#519aba"],
+    "html": ["file_code", "#e37933"], "htm": ["file_code", "#e37933"], "xml": ["file_code", "#e37933"],
+    "rs": ["file_code", "#dea584"], "go": ["file_code", "#519aba"], "java": ["file_code", "#cc3e44"],
+    "rb": ["file_code", "#cc3e44"], "lua": ["file_code", "#519aba"], "sql": ["file_code", "#f55385"],
+    "css": ["file_css", "#519aba"], "scss": ["file_css", "#f55385"],
+    "sh": ["file_shell", "#4d9375"], "bash": ["file_shell", "#4d9375"], "zsh": ["file_shell", "#4d9375"],
+    "ps1": ["file_shell", "#519aba"], "cmd": ["file_shell", "#4d9375"], "bat": ["file_shell", "#4d9375"],
+    "png": ["file_image", "#a074c4"], "jpg": ["file_image", "#a074c4"], "jpeg": ["file_image", "#a074c4"],
+    "gif": ["file_image", "#a074c4"], "bmp": ["file_image", "#a074c4"], "ico": ["file_image", "#cbcb41"],
+    "webp": ["file_image", "#a074c4"], "svg": ["file_image", "#e37933"],
+    "ttf": ["file_font", "#cb6b6b"], "otf": ["file_font", "#cb6b6b"], "woff": ["file_font", "#cb6b6b"],
+    "woff2": ["file_font", "#cb6b6b"], "ttc": ["file_font", "#cb6b6b"],
+    "zip": ["file_archive", "#cbcb41"], "gz": ["file_archive", "#cbcb41"], "tar": ["file_archive", "#cbcb41"],
+    "tgz": ["file_archive", "#cbcb41"], "7z": ["file_archive", "#cbcb41"], "xz": ["file_archive", "#cbcb41"],
+}
+
+// By the whole name (lower case), before the extension is looked at.
+_BY_NAME := {
+    ".gitignore": ["file_git", "#e37933"], ".gitattributes": ["file_git", "#e37933"],
+    ".gitmodules": ["file_git", "#e37933"], ".gitkeep": ["file_git", "#e37933"],
+    "makefile": ["file_config", "#e37933"], "dockerfile": ["file_config", "#519aba"],
+    "copying": ["file_license", "#cbcb41"],
+}
+
+--- True if `name` is one of the file icons. ---
+define has_file_icon(name: String) -> Bool {
+    return FILE_ICON_NAMES.count(name) > 0
+}
+
+---
+The icon of a file named `file_name` (no folders: give the name, not the
+path): `[icon, colour]`, "file" in grey when nothing more is known.
+---
+define file_icon(file_name: String) -> List {
+    name := file_name.lower()
+    if _BY_NAME.has(name) { return _pick(_BY_NAME[name]) }
+    if name == "license" or name.startswith("license.") or name == "licence" or name.startswith("licence.") {
+        return ["file_license", window.hex("#cbcb41")]
+    }
+    parts := name.split(".")
+    if parts.length() > 1 {
+        ext := String(parts[parts.length() - 1])
+        if _BY_EXT.has(ext) { return _pick(_BY_EXT[ext]) }
+    }
+    return ["file", window.hex("#8b8d98")]
+}
+
+define _pick(entry: Any) -> List {
+    e: List = entry
+    return [String(e[0]), window.hex(String(e[1]))]
+}
+
+---
+Draws the file icon `name` with pen `p` (icons.quirk's _Pen: a 16 x 16
+box). False if `name` isn't one.
+---
+define _draw_file_icon(p: _Pen, name: String) -> Bool {
+    if name == "file" {
+        _page(p)
+    } elif name == "file_quirk" {
+        // Quirk's logo: an open Q, its tail an arrow out to the lower right.
+        p.arc(7.0, 7.0, 5.0, 20.0, 300.0)
+        p.line(8.5, 8.5, 13.5, 13.5)
+        p.poly([[13.5, 10.0], [13.5, 13.5], [10.0, 13.5]], false)
+    } elif name == "file_markdown" {
+        // Markdown's mark: a frame, an M and an arrow down.
+        p.poly([[1.5, 3.5], [14.5, 3.5], [14.5, 12.5], [1.5, 12.5]], true)
+        p.poly([[4.0, 10.0], [4.0, 6.0], [6.0, 8.0], [8.0, 6.0], [8.0, 10.0]], false)
+        p.line(11.5, 6.0, 11.5, 10.0)
+        p.poly([[10.0, 8.5], [11.5, 10.0], [13.0, 8.5]], false)
+    } elif name == "file_text" {
+        // A page with lines on it.
+        _page(p)
+        p.line(5.5, 7.5, 10.5, 7.5)
+        p.line(5.5, 10.0, 10.5, 10.0)
+        p.line(5.5, 12.5, 8.5, 12.5)
+    } elif name == "file_json" {
+        // { }
+        p.poly([[6.0, 2.0], [4.8, 2.4], [4.5, 3.5], [4.5, 6.5], [3.0, 8.0], [4.5, 9.5], [4.5, 12.5], [4.8, 13.6], [6.0, 14.0]], false)
+        p.poly([[10.0, 2.0], [11.2, 2.4], [11.5, 3.5], [11.5, 6.5], [13.0, 8.0], [11.5, 9.5], [11.5, 12.5], [11.2, 13.6], [10.0, 14.0]], false)
+    } elif name == "file_config" {
+        // A gear: a ring with eight teeth, a hole in the middle.
+        p.ring(8.0, 8.0, 4.2)
+        p.ring(8.0, 8.0, 1.6)
+        for i: Int in 0..8 {
+            a := Double(i) * math.pi() / 4.0
+            p.line(8.0 + 4.2 * math.cos(a), 8.0 + 4.2 * math.sin(a), 8.0 + 6.3 * math.cos(a), 8.0 + 6.3 * math.sin(a))
+        }
+    } elif name == "file_lock" {
+        // A padlock: its shackle, its body, a keyhole.
+        p.arc(8.0, 6.0, 3.0, 180.0, 360.0)
+        p.line(5.0, 6.0, 5.0, 7.5)
+        p.line(11.0, 6.0, 11.0, 7.5)
+        p.poly([[3.0, 7.5], [13.0, 7.5], [13.0, 14.0], [3.0, 14.0]], true)
+        p.dot(8.0, 10.7, 1.1)
+    } elif name == "file_code" {
+        // </>
+        p.poly([[5.0, 4.5], [1.5, 8.0], [5.0, 11.5]], false)
+        p.poly([[11.0, 4.5], [14.5, 8.0], [11.0, 11.5]], false)
+        p.line(9.3, 3.0, 6.7, 13.0)
+    } elif name == "file_c" {
+        p.arc(8.5, 8.0, 5.5, 40.0, 320.0)
+    } elif name == "file_cpp" {
+        // A C, two plus signs after it.
+        p.arc(5.5, 8.0, 4.5, 40.0, 320.0)
+        p.line(8.5, 8.0, 11.5, 8.0)
+        p.line(10.0, 6.5, 10.0, 9.5)
+        p.line(12.5, 8.0, 15.5, 8.0)
+        p.line(14.0, 6.5, 14.0, 9.5)
+    } elif name == "file_h" {
+        // h
+        p.line(4.5, 2.0, 4.5, 14.0)
+        p.arc(8.0, 9.5, 3.5, 180.0, 360.0)
+        p.line(11.5, 9.5, 11.5, 14.0)
+    } elif name == "file_css" {
+        // #
+        p.line(6.8, 2.5, 5.2, 13.5)
+        p.line(10.8, 2.5, 9.2, 13.5)
+        p.line(2.5, 6.0, 13.5, 6.0)
+        p.line(2.5, 10.0, 13.5, 10.0)
+    } elif name == "file_shell" {
+        // >_ in a window.
+        p.poly([[1.5, 2.5], [14.5, 2.5], [14.5, 13.5], [1.5, 13.5]], true)
+        p.poly([[4.0, 5.5], [6.5, 8.0], [4.0, 10.5]], false)
+        p.line(8.0, 10.5, 12.0, 10.5)
+    } elif name == "file_image" {
+        // A picture: a frame, a hill, a sun.
+        p.poly([[1.5, 2.5], [14.5, 2.5], [14.5, 13.5], [1.5, 13.5]], true)
+        p.poly([[1.5, 12.0], [5.5, 8.0], [8.5, 11.0], [10.5, 9.0], [14.5, 13.0]], false)
+        p.ring(10.5, 6.0, 1.4)
+    } elif name == "file_font" {
+        // A capital A.
+        p.poly([[3.0, 14.0], [8.0, 2.0], [13.0, 14.0]], false)
+        p.line(5.0, 9.5, 11.0, 9.5)
+    } elif name == "file_archive" {
+        // A box with a zip down it.
+        p.poly([[3.0, 1.5], [13.0, 1.5], [13.0, 14.5], [3.0, 14.5]], true)
+        p.line(7.0, 3.0, 8.0, 3.0)
+        p.line(8.0, 4.8, 9.0, 4.8)
+        p.line(7.0, 6.6, 8.0, 6.6)
+        p.poly([[6.8, 8.5], [9.2, 8.5], [9.2, 11.5], [6.8, 11.5]], true)
+    } elif name == "file_license" {
+        // A seal: a ring, two ribbons under it.
+        p.ring(8.0, 6.0, 4.0)
+        p.poly([[5.5, 9.2], [4.5, 14.5], [8.0, 12.8], [11.5, 14.5], [10.5, 9.2]], false)
+    } elif name == "file_git" {
+        // Git's diamond, a branch in it.
+        p.poly([[8.0, 1.5], [14.5, 8.0], [8.0, 14.5], [1.5, 8.0]], true)
+        p.line(6.3, 5.8, 9.7, 9.7)
+        p.line(6.3, 5.8, 6.3, 10.2)
+        p.dot(6.3, 5.8, 1.1)
+        p.dot(9.7, 9.7, 1.1)
+        p.dot(6.3, 10.2, 1.1)
+    } else {
+        return false
+    }
+    return true
+}
+
+// A page with its corner folded (icons.quirk's "open_file").
+define _page(p: _Pen) -> void {
+    p.poly([[3.5, 1.5], [9.5, 1.5], [13.0, 5.0], [13.0, 14.5], [3.5, 14.5]], true)
+    p.poly([[9.5, 1.5], [9.5, 5.0], [13.0, 5.0]], false)
+}

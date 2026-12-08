@@ -7,7 +7,7 @@ from .util use { mix, _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { Widget, _clip_pop, _clip_push, _ink }
 from .access use { AccessNode }
-from .icons use { draw_icon }
+from .icons use { draw_icon, has_icon }
 from .tree_drag use { _tree_drop_place, _tree_drop_box }
 from .tree_edit use { _RowEdit, _row_edit_handle, _row_edit_draw }
 
@@ -67,7 +67,8 @@ then: a folder read lazily).
 under the mouse, the selected row tinted (outlined while focused), thin
 chevrons, and a click on a parent opens / closes it. `row_height`,
 `indent`, `guides` (lines down each level) and `icon` — `fn(node)` giving
-`[text, colour]` (a badge before the name: "Q", "{}") or null — fine-tune
+`[text, colour]` (a badge before the name: "Q", "{}", or a drawn icon's
+name — `ui.file_icon(name)` gives a file's) or null — fine-tune
 either look; `background` fills it (-1: the theme's input colour, or
 nothing when flat).
 
@@ -536,7 +537,9 @@ struct TreeView : Widget {
         parts: List = got
         label := String(parts[0])
         color: Int = parts[1]
-        if label != "" {
+        if has_icon(label) {                               // (a drawn icon: file_icon's "file_json"...)
+            draw_icon(win, label, tx + 7, ry + rh / 2, 16, _ink(self, color, t))
+        } elif label != "" {
             lw := t.text_w(label)
             win.text(label, tx + _max(0, (14 - lw) / 2), ry + (rh - t.line()) / 2, _ink(self, color, t), scale=t.scale, font=t.font)
         }

@@ -8,12 +8,14 @@ arrow), "open_file" (a page), "refresh", "more" (three dots), "close",
 "chevron_down", "chevron_right", "branch", "sync" (two arrows round),
 "collapse_all" (a box with a minus over another), "clear_all" (lines and
 a cross: clear the results); an activity bar's, drawn 24 px: "files",
-"search", "source_control", "run_debug", "beaker" (tests), "extensions".
+"search", "source_control", "run_debug", "beaker" (tests), "extensions";
+and file_icons.quirk's file icons ("file", "file_quirk", "file_json"...).
 ---
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
 use window
 use math
+from .file_icons use { _draw_file_icon, has_file_icon }
 
 ICON_NAMES := ["check", "plus", "minus", "discard", "open_file", "refresh", "more", "close", "chevron_down", "chevron_right",
                "branch", "sync", "collapse_all", "clear_all",
@@ -21,7 +23,7 @@ ICON_NAMES := ["check", "plus", "minus", "discard", "open_file", "refresh", "mor
 
 --- True if `name` is an icon draw_icon knows. ---
 define has_icon(name: String) -> Bool {
-    return ICON_NAMES.count(name) > 0
+    return ICON_NAMES.count(name) > 0 or has_file_icon(name)
 }
 
 ---
@@ -139,6 +141,8 @@ define draw_icon(win: window.Window, name: String, cx: Int, cy: Int, size: Int, 
         p.line(2.0, 12.0, 8.0, 12.0)
         p.line(10.5, 10.0, 14.0, 13.5)
         p.line(14.0, 10.0, 10.5, 13.5)
+    } else {
+        _draw_file_icon(p, name)                          // (file_icons.quirk's: "file_quirk"...)
     }
 }
 

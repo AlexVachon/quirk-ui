@@ -60,6 +60,7 @@ Icons in lists / tables: `ui.ListItem("name", icon="file.png")`.
 Drawn icons (sharp at any size): `ui.draw_icon(win, "plus", cx, cy, 16, ink)`
 — "check", "plus", "minus", "discard", "open_file", "refresh", "more"...
 (icons.quirk); a ToolButton's or a Button's `icon` may name one.
+File icons: `ui.file_icon("main.qk")` → ["file_quirk", colour] (file_icons.quirk).
 
 @example
 use ui
@@ -91,6 +92,7 @@ from .date_picker use { days_in_month, weekday, DatePicker }
 from .color_picker use { hsv_to_color, color_to_hsv, ColorPicker }
 from .tree_view use { TreeNode, TreeView }
 from .icons use { draw_icon, has_icon }
+from .file_icons use { file_icon, has_file_icon }
 from .table use { Table }
 from .scroll_view use { ScrollView }
 from .dropdown use { Dropdown }
