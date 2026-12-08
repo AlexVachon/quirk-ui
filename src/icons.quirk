@@ -7,7 +7,8 @@ says whether a name is one: "check", "plus", "minus", "discard" (an undo
 arrow), "open_file" (a page), "refresh", "more" (three dots), "close",
 "chevron_down", "chevron_right", "branch", "sync" (two arrows round),
 "collapse_all" (a box with a minus over another), "clear_all" (lines and
-a cross: clear the results).
+a cross: clear the results); an activity bar's, drawn 24 px: "files",
+"search", "source_control", "run_debug", "beaker" (tests), "extensions".
 ---
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
@@ -15,7 +16,8 @@ use window
 use math
 
 ICON_NAMES := ["check", "plus", "minus", "discard", "open_file", "refresh", "more", "close", "chevron_down", "chevron_right",
-               "branch", "sync", "collapse_all", "clear_all"]
+               "branch", "sync", "collapse_all", "clear_all",
+               "files", "search", "source_control", "run_debug", "beaker", "extensions"]
 
 --- True if `name` is an icon draw_icon knows. ---
 define has_icon(name: String) -> Bool {
@@ -94,6 +96,42 @@ define draw_icon(win: window.Window, name: String, cx: Int, cy: Int, size: Int, 
         p.line(4.5, 9.5, 8.5, 9.5)
         p.line(5.5, 2.5, 13.5, 2.5)
         p.line(13.5, 2.5, 13.5, 10.5)
+    } elif name == "files" {
+        // A page with its corner folded, another behind it (VS Code's Explorer).
+        p.poly([[2.5, 4.5], [8.5, 4.5], [11.5, 7.5], [11.5, 14.5], [2.5, 14.5]], true)
+        p.poly([[8.5, 4.5], [8.5, 7.5], [11.5, 7.5]], false)
+        p.poly([[5.5, 4.5], [5.5, 1.5], [10.5, 1.5], [13.5, 4.5], [13.5, 11.5], [11.5, 11.5]], false)
+        p.poly([[10.5, 1.5], [10.5, 4.5], [13.5, 4.5]], false)
+    } elif name == "search" {
+        // A magnifier, its handle down to the left.
+        p.ring(9.5, 6.5, 4.5)
+        p.line(6.3, 9.7, 2.0, 14.0)
+    } elif name == "source_control" {
+        // Two commits on a line, a third to the right joining it lower down.
+        p.ring(4.5, 3.0, 1.8)
+        p.ring(4.5, 13.0, 1.8)
+        p.ring(11.5, 4.5, 1.8)
+        p.line(4.5, 4.8, 4.5, 11.2)
+        p.line(11.5, 6.3, 11.5, 7.0)
+        p.arc(8.0, 7.0, 3.5, 0.0, 90.0)
+        p.line(8.0, 10.5, 4.5, 10.5)                       // (level where the arc ends: no kink)
+    } elif name == "run_debug" {
+        // A play triangle, a small bug at its lower right.
+        p.poly([[7.0, 12.0], [3.0, 14.5], [3.0, 1.5], [13.5, 8.0]], false)
+        p.ring(11.5, 12.0, 2.5)
+        p.line(10.4, 9.8, 9.8, 9.0)
+        p.line(12.6, 9.8, 13.2, 9.0)
+    } elif name == "beaker" {
+        // A flask: its lip, its neck, widening to a flat base, a line of liquid.
+        p.line(4.5, 1.5, 11.5, 1.5)
+        p.poly([[6.0, 1.5], [6.0, 6.0], [2.3, 13.0], [3.2, 14.5], [12.8, 14.5], [13.7, 13.0], [10.0, 6.0], [10.0, 1.5]], false)
+        p.line(4.2, 10.0, 11.8, 10.0)
+    } elif name == "extensions" {
+        // Three squares in an L, a fourth turned on its corner beside them.
+        p.poly([[1.5, 4.5], [6.5, 4.5], [6.5, 14.5], [1.5, 14.5]], true)
+        p.line(1.5, 9.5, 11.5, 9.5)
+        p.poly([[6.5, 14.5], [11.5, 14.5], [11.5, 9.5]], false)
+        p.poly([[11.5, 1.2], [14.8, 4.5], [11.5, 7.8], [8.2, 4.5]], true)
     } elif name == "clear_all" {
         // Three lines (a list), a cross after the last.
         p.line(2.0, 4.0, 14.0, 4.0)
@@ -137,8 +175,30 @@ struct _Pen {
             nx := cx + r * math.cos(a)
             ny := cy + r * math.sin(a)
             self.line(px, py, nx, ny)
+            if i < steps { self.dot(nx, ny, self.w / 2.0 / self.k) }     // (its joints rounded)
             px = nx
             py = ny
+        }
+    }
+
+    ---
+    Lines through `points` ([[x, y], ...]; `closed`: back to the first),
+    their joins rounded (no notch at a corner).
+    ---
+    define poly(self, points: List, closed: Bool) -> void {
+        n := points.length()
+        if n < 2 { return }
+        last := closed ? n : n - 1
+        for i: Int in 0..last {
+            a: List = points[i]
+            b: List = points[(i + 1) % n]
+            self.line(Double(a[0]), Double(a[1]), Double(b[0]), Double(b[1]))
+        }
+        r := self.w / 2.0 / self.k
+        for i: Int in 0..n {
+            if not closed and (i == 0 or i == n - 1) { continue }
+            q: List = points[i]
+            self.dot(Double(q[0]), Double(q[1]), r)
         }
     }
 

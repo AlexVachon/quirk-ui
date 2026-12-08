@@ -1,0 +1,72 @@
+---
+A TreeView row's name edited in place (TreeView.edit): a text field over
+the row's text — Enter (or the focus leaving) gives the new name to
+`on_done(text)`, Escape leaves it as it was (`on_cancel()`).
+---
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .text_input use { TextInput }
+from .theme use { Theme }
+from .util use { _max }
+
+struct _RowEdit {
+    node: Any                // the TreeNode edited
+    input: TextInput
+    on_done: Callable
+    on_cancel: Callable
+    tx: Int                  // where its text was drawn last (-1: not yet)
+    ry: Int
+
+    define __init(self, node: Any, text: String, on_done: Callable, on_cancel: Callable, select: Int) -> void {
+        self.node = node
+        self.input = TextInput(text)
+        self.input.border = 1
+        self.on_done = on_done
+        self.on_cancel = on_cancel
+        self.tx = -1
+        self.ry = -1
+        if select >= 0 { self.input.select(0, select) } else { self.input.select_all() }
+    }
+}
+
+// The edit's keys and clicks: true if it took the event.
+define _row_edit_handle(tree: Any, e: window.Event) -> Bool {
+    ed: _RowEdit = tree._edit
+    if e.kind == "key_down" and e.key == "escape" {
+        tree.end_edit(false)
+        return true
+    }
+    if e.kind == "key_down" and (e.key == "return" or e.key == "keypad_enter") {
+        tree.end_edit(true)
+        return true
+    }
+    if e.kind == "mouse_down" or e.kind == "mouse_up" or e.kind == "mouse_move" {
+        inp := ed.input
+        if ed.tx >= 0 and e.x >= inp.x and e.x < inp.x + inp.width and e.y >= inp.y and e.y < inp.y + inp.height {
+            inp.handle(e)
+            return true
+        }
+        if e.kind == "mouse_down" { tree.end_edit(true) }       // (a click elsewhere: the name kept, the click goes on)
+        return false
+    }
+    if e.kind == "wheel" { return false }
+    ed.input.handle(e)
+    return true                                            // (every other key is the field's: no row moves)
+}
+
+// The edit's field over its row (the row scrolled out or folded away: none
+// shown); the focus gone elsewhere: the edit done, its name kept.
+define _row_edit_draw(tree: Any, win: window.Window, t: Theme, right: Int) -> void {
+    ed: _RowEdit = tree._edit
+    if not tree.focused {
+        tree.end_edit(true)
+        return
+    }
+    if ed.tx < 0 { return }                                // (its row not shown: scrolled out, folded away)
+    inp := ed.input
+    inp.measure(t)
+    inp.place(ed.tx - 4, ed.ry + 1, _max(40, right - ed.tx + 4), Int(tree._row_h()) - 2)
+    inp.focused = true
+    inp.draw(win, t)
+}

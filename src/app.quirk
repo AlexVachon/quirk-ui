@@ -811,7 +811,7 @@ struct App {
                 ev.button = e.button
                 cap.handle(ev)
             }
-            if target != null { target.on_drop(data) }
+            if target != null { target.drop_at(data, e.x, e.y) }
             return
         }
         if k == "mouse_up" { self._drag_src = null }
@@ -1162,9 +1162,9 @@ struct App {
         self._tree().draw(self.win, t)
         if self._dragging {
             over := self._drop_target(self._mx, self._my)
-            if over != null { self.win.rect(over.x - 2, over.y - 2, over.width + 4, over.height + 4, t.accent, fill=false) }
-            label := "?"
-            if self._drag_data != null { label = self._drag_data.str() }
+            box: List = over != null ? over.drop_box(self._mx, self._my) : null
+            if box != null { self.win.rect(Int(box[0]) - 2, Int(box[1]) - 2, Int(box[2]) + 4, Int(box[3]) + 4, t.accent, fill=false) }
+            label := self._drag_src != null ? self._drag_src.drag_label(self._drag_data) : "?"
             if label.length() > 30 { label = label.substring(0, 30) + "..." }
             lw := t.text_w(label) + 12
             self.win.rect(self._mx + 12, self._my + 8, lw, t.line() + 6, mix(t.surface, t.accent, 25))

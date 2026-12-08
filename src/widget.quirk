@@ -268,6 +268,28 @@ struct Widget {
         return ""
     }
 
+    ---
+    Something dragged (see `on_drag`) let go at (px, py) over it: runs
+    `on_drop(data)`. A widget whose parts take different drops (a tree's
+    rows) overrides it.
+    ---
+    define drop_at(self, data: Any, px: Int, py: Int) -> void {
+        if self.on_drop != null { self.on_drop(data) }
+    }
+
+    ---
+    Where a drag over it at (px, py) would land: the [x, y, w, h] the App
+    outlines (the whole widget); null — nothing would take it there.
+    ---
+    define drop_box(self, px: Int, py: Int) -> List {
+        return [self.x, self.y, self.width, self.height]
+    }
+
+    --- What a drag of `data` from it shows beside the mouse (the data's text). ---
+    define drag_label(self, data: Any) -> String {
+        return data != null ? data.str() : "?"
+    }
+
     --- True if (px, py) is inside the widget's box. ---
     define contains(self, px: Int, py: Int) -> Bool {
         return px >= self.x and py >= self.y and px < self.x + self.width and py < self.y + self.height

@@ -8,6 +8,8 @@ from .theme use { Theme }
 from .widget use { Widget, _clip_pop, _clip_push, _ink }
 from .access use { AccessNode }
 from .icons use { draw_icon }
+from .tree_drag use { _tree_drop_place, _tree_drop_box }
+from .tree_edit use { _RowEdit, _row_edit_handle, _row_edit_draw }
 
 ---
 One node of a `ui.TreeView`: `text`, `children` (TreeNodes), whether it's
@@ -81,6 +83,14 @@ selected one; a click on one runs its `on_click()`, not the row's.
 `highlight` — `fn(node)` giving `[start, end]` (or `[start, end,
 colour]`) of its text, painted behind those characters (a search's
 match), or null.
+
+Rows can be dragged (a file explorer's move): `allow_drag(drag_rows,
+drop_rows, can_drop)` — `drag_rows(node)` gives what a row carries (null:
+it can't be dragged), `drop_rows(data, node)` takes a drop on a row (null:
+below the last one), `can_drop(data, node)` (optional) says where it may
+go; the row under the mouse is outlined. `edit(node, on_done)` puts a text
+field over a flat row's name (a rename): Enter or the focus leaving runs
+`on_done(text)`, Escape `on_cancel()`.
 ---
 struct TreeView : Widget {
     roots: List
@@ -98,6 +108,12 @@ struct TreeView : Widget {
     decoration: Callable     // fn(node) -> [text, colour(, "tint" / "pill")] at the right end (null: none); flat only
     actions: Callable        // fn(node) -> [[icon, tooltip, on_click], ...] on the hovered / selected row; flat only
     highlight: Callable      // fn(node) -> [start, end(, colour)] of its text painted behind (null: none); flat only
+    drag_rows: Callable      // fn(node) -> what a dragged row carries (null: not draggable) — allow_drag
+    drop_rows: Callable      // fn(data, node) — a drop on a row (node null: below the rows)
+    can_drop: Callable       // fn(data, node) -> Bool (null: anywhere)
+    _press: TreeNode         // the row the mouse went down on (what a drag carries)
+    _dragged: Any            // what the drag from it carries (null: none, or from elsewhere)
+    _edit: _RowEdit          // the row edited in place (null: none)
     _top: Int
     _ind: Int
     _act_boxes: List         // the action buttons the last draw showed: [x, y, w, h, tooltip, on_click]
@@ -165,6 +181,12 @@ struct TreeView : Widget {
         self.detail = null
         self.decoration = null
         self.highlight = null
+        self.drag_rows = null
+        self.drop_rows = null
+        self.can_drop = null
+        self._press = null
+        self._dragged = null
+        self._edit = null
         self.actions = null
         self._act_boxes = []
         self._top = 0
@@ -265,6 +287,85 @@ struct TreeView : Widget {
         self.min_h = self.rows * self._row_h() + 2 * self._pad()
     }
 
+    ---
+    Rows can be dragged: `drag_rows(node)` gives what one carries (null:
+    not that one), `drop_rows(data, node)` takes a drop (node null: below
+    the rows), `can_drop(data, node)` — null: anywhere.
+    ---
+    define allow_drag(self, drag_rows: Callable, drop_rows: Callable, can_drop: Callable = null) -> void {
+        self.drag_rows = drag_rows
+        self.drop_rows = drop_rows
+        self.can_drop = can_drop
+        self.on_drag = fn() {
+            if self._press == null or self.drag_rows == null or self._edit != null { return null }
+            self._dragged = self.drag_rows(self._press)
+            return self._dragged
+        }
+        self.on_drop = fn(data) { }                            // (a drop target: drop_at says where)
+    }
+
+    define drop_at(self, data: Any, px: Int, py: Int) -> void {
+        place := _tree_drop_place(self, data, px, py)
+        self._dragged = null
+        if place != null and self.drop_rows != null { self.drop_rows(data, place[0]) }
+    }
+
+    define drop_box(self, px: Int, py: Int) -> List {
+        return _tree_drop_box(self, self._dragged, px, py)
+    }
+
+    define drag_label(self, data: Any) -> String {
+        return self._press != null ? self._press.text : super().drag_label(data)
+    }
+
+    --- The [x, y, w, h] of `node`'s row as last shown (null: scrolled out, or folded away). ---
+    define row_box(self, node: TreeNode) -> List {
+        vis := self.visible_nodes()
+        i := self._index_of(vis, node)
+        if i < self._top or i >= self._top + self._shown() or i >= vis.length() or vis[i] != node { return null }
+        return [self.x, self.y + self._pad() + (i - self._top) * self._row_h(), self.width, self._row_h()]
+    }
+
+    ---
+    Edit `node`'s name in place (flat trees): a text field over it, its
+    text selected (`select` >= 0: only its first `select` characters — a
+    file's name without its extension). Enter, or the focus leaving: its
+    `on_done(text)`; Escape: `on_cancel()` (may be null).
+    ---
+    define edit(self, node: TreeNode, on_done: Callable, on_cancel: Callable = null, select: Int = -1) -> void {
+        p := node.parent
+        while p != null {
+            p.expanded = true
+            p = p.parent
+        }
+        self.selected = node
+        vis := self.visible_nodes()
+        i := self._index_of(vis, node)
+        if i >= 0 and i < self._top { self._top = i }
+        if i >= self._top + self._shown() { self._top = i - self._shown() + 1 }
+        self._edit = _RowEdit(node, node.text, on_done, on_cancel, select)
+    }
+
+    --- True while a row is edited in place. ---
+    define editing(self) -> Bool {
+        return self._edit != null
+    }
+
+    ---
+    Finish the edit in place: `commit` — its on_done(text), else its
+    on_cancel(). (Enter / Escape / the focus leaving do it.)
+    ---
+    define end_edit(self, commit: Bool) -> void {
+        ed := self._edit
+        if ed == null { return }
+        self._edit = null
+        if commit {
+            if ed.on_done != null { ed.on_done(ed.input.text) }
+        } elif ed.on_cancel != null {
+            ed.on_cancel()
+        }
+    }
+
     --- The node on the row at (px, py) (null: none there). ---
     define node_at(self, px: Int, py: Int) -> TreeNode {
         if px < self.x or px >= self.x + self.width or py < self.y + self._pad() { return null }
@@ -277,6 +378,8 @@ struct TreeView : Widget {
 
     define handle(self, e: window.Event) -> Bool {
         if not self.enabled { return false }
+        if self._edit != null and _row_edit_handle(self, e) { return true }
+        if e.kind == "mouse_down" and e.button == 1 { self._press = self.node_at(e.x, e.y) }
         vis := self.visible_nodes()
         // A right-click selects its row for the context menu — quietly: no
         // toggle, no on_select (it isn't a pick: a file isn't opened).
@@ -458,6 +561,7 @@ struct TreeView : Widget {
         }
         guide := mix(base, t.text, 14)
         self._act_boxes = []
+        if self._edit != null { self._edit.tx = -1 }           // (its row's draw sets it)
         right_end := self.x + self.width - 6 - (vis.length() > shown ? 8 : 0)
         _clip_push(win, self.x, self.y, self.width, self.height)
         i := self._top
@@ -486,16 +590,16 @@ struct TreeView : Widget {
             cy := ry + rh / 2
             ink := _ink(self, t.text, t)
             if n.children.length() > 0 {
-                // A thin chevron: › closed, ⌄ open.
-                if n.expanded {
-                    win.line(ax, cy - 2, ax + 4, cy + 2, ink)
-                    win.line(ax + 4, cy + 2, ax + 8, cy - 2, ink)
-                } else {
-                    win.line(ax + 2, cy - 4, ax + 6, cy, ink)
-                    win.line(ax + 6, cy, ax + 2, cy + 4, ink)
-                }
+                // A thin chevron: › closed, ⌄ open (drawn smooth: icons.quirk's).
+                draw_icon(win, n.expanded ? "chevron_down" : "chevron_right", ax + 4, cy, 14, ink)
             }
             tx := self._draw_icon(win, t, n, ax + 16, ry, rh)
+            if self._edit != null and n == self._edit.node {
+                self._edit.tx = tx
+                self._edit.ry = ry
+                i = i + 1
+                continue
+            }
             if self.highlight != null { _draw_highlight(win, t, n.text, self.highlight(n), tx, ry, rh, base) }
             if self.detail == null and self.decoration == null and self.actions == null {
                 win.text(n.text, tx, ry + (rh - t.line()) / 2, ink, scale=t.scale, font=t.font)
@@ -516,6 +620,7 @@ struct TreeView : Widget {
             i = i + 1
         }
         _clip_pop(win)
+        if self._edit != null { _row_edit_draw(self, win, t, right_end) }
         if vis.length() > shown and self.hovered {
             bar := _max(16, self.height * shown / vis.length())
             by := self.y + (self.height - bar) * self._top / _max(1, most)

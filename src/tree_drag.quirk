@@ -1,0 +1,28 @@
+---
+A TreeView's rows dragged and dropped (TreeView.allow_drag): what a row
+carries, where a drop lands — on a row, or below the last one (null) —
+and the box outlined while it's over one.
+---
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+
+---
+The drop place at (px, py) of `tree`: [node] (null inside: below the
+rows), or null when its `can_drop` says no / outside the tree.
+---
+define _tree_drop_place(tree: Any, data: Any, px: Int, py: Int) -> List {
+    if not tree.contains(px, py) { return null }
+    n := tree.node_at(px, py)
+    ok: Callable = tree.can_drop
+    if ok != null and not Bool(ok(data, n)) { return null }
+    return [n]
+}
+
+--- The box outlined for a drop at (px, py): its row, or the whole tree (below the rows); null: none. ---
+define _tree_drop_box(tree: Any, data: Any, px: Int, py: Int) -> List {
+    place := _tree_drop_place(tree, data, px, py)
+    if place == null { return null }
+    if place[0] == null { return [tree.x, tree.y, tree.width, tree.height] }
+    box: List = tree.row_box(place[0])
+    return box
+}

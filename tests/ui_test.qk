@@ -2042,6 +2042,93 @@ define test_tree_view_highlight() -> void {
     app.close()
 }
 
+// Rows dragged onto another row (a move in a file explorer): what the
+// pressed row carries, the row it's let go on, can_drop's no; the drop row
+// outlined while over it.
+define test_tree_view_drag_rows() -> void {
+    if not window.available() { return }
+    app := new_app()
+    a := ui.TreeNode("a.txt", data="a")
+    src := ui.TreeNode("src", [ui.TreeNode("b.txt", data="b")], expanded=true, data="src")
+    tree := ui.TreeView([a, src], flat=true, row_height=22, expand=true)
+    got := []
+    tree.allow_drag(fn(n) {
+        node: ui.TreeNode = n
+        return node.data
+    }, fn(data, n) {
+        node: ui.TreeNode = n
+        got.append(String(data) + " -> " + (node != null ? String(node.data) : "(below)"))
+    }, can_drop=fn(data, n) {
+        node: ui.TreeNode = n
+        return node == null or String(node.data) != "b"            // (not onto b.txt)
+    })
+    app.root = ui.Column([tree], padding=0, expand=true)
+    app.layout()
+    app.draw()
+    drag := fn(x1, y1, x2, y2) {
+        d := ev("mouse_down")
+        d.x = Int(x1)
+        d.y = Int(y1)
+        d.button = 1
+        app.dispatch(d)
+        m := ev("mouse_move")
+        m.x = Int(x2)
+        m.y = Int(y2)
+        m.left = true
+        app.dispatch(m)
+        app.dispatch(m)
+        u := ev("mouse_up")
+        u.x = Int(x2)
+        u.y = Int(y2)
+        u.button = 1
+        app.dispatch(u)
+    }
+    x := tree.x + 40
+    drag(x, tree.y + 11, x, tree.y + 22 + 11)                    // a.txt onto src
+    test.assert_eq(got, ["a -> src"])
+    drag(x, tree.y + 11, x, tree.y + 44 + 11)                    // onto b.txt: not taken
+    test.assert_eq(got, ["a -> src"])
+    drag(x, tree.y + 44 + 11, x, tree.y + 200)                   // b.txt below the rows
+    test.assert_eq(got, ["a -> src", "b -> (below)"])
+    test.assert_eq(tree.row_box(src), [tree.x, tree.y + 22, tree.width, 22])
+    app.close()
+}
+
+// A row's name edited in place: typed, Enter gives it; Escape leaves it.
+define test_tree_view_edit_in_place() -> void {
+    if not window.available() { return }
+    app := new_app()
+    node := ui.TreeNode("old.txt")
+    tree := ui.TreeView([node], flat=true, row_height=22, expand=true)
+    app.root = ui.Column([tree], padding=0, expand=true)
+    app.layout()
+    app.focus_on(tree)
+    done := []
+    tree.edit(node, fn(t) { done.append(String(t)) }, on_cancel=fn() { done.append("cancelled") }, select=3)
+    app.draw()
+    test.assert_true(tree.editing())
+    typed(app, "new")                                            // (over the selected "old")
+    key(app, "return")
+    test.assert_eq(done, ["new.txt"])
+    test.assert_false(tree.editing())
+    tree.edit(node, fn(t) { done.append(String(t)) }, on_cancel=fn() { done.append("cancelled") })
+    app.draw()
+    typed(app, "x")
+    key(app, "escape")
+    test.assert_eq(done, ["new.txt", "cancelled"])
+    // The focus leaving: the name typed kept.
+    other := ui.TextInput("")
+    app.root = ui.Column([tree, other], padding=0, expand=true)
+    app.layout()
+    tree.edit(node, fn(t) { done.append(String(t)) })
+    app.draw()
+    typed(app, "kept")
+    app.focus_on(other)
+    app.draw()
+    test.assert_eq(done, ["new.txt", "cancelled", "kept"])
+    app.close()
+}
+
 // The drawn icons: known names, ink where an icon is, nothing for an unknown one.
 define test_drawn_icons() -> void {
     test.assert_true(ui.has_icon("plus"))
