@@ -130,11 +130,12 @@ define draw_icon(win: window.Window, name: String, cx: Int, cy: Int, size: Int, 
         p.poly([[6.0, 1.5], [6.0, 6.0], [2.3, 13.0], [3.2, 14.5], [12.8, 14.5], [13.7, 13.0], [10.0, 6.0], [10.0, 1.5]], false)
         p.line(4.2, 10.0, 11.8, 10.0)
     } elif name == "extensions" {
-        // Three squares in an L, a fourth turned on its corner beside them.
-        p.poly([[1.5, 4.5], [6.5, 4.5], [6.5, 14.5], [1.5, 14.5]], true)
-        p.line(1.5, 9.5, 11.5, 9.5)
-        p.poly([[6.5, 14.5], [11.5, 14.5], [11.5, 9.5]], false)
-        p.poly([[11.5, 1.2], [14.8, 4.5], [11.5, 7.8], [8.2, 4.5]], true)
+        // Three squares in an L, a fourth turned on its corner beside them
+        // (all four 4 px, the whole 12 px square, centred).
+        p.poly([[2.7, 6.0], [6.7, 6.0], [6.7, 14.0], [2.7, 14.0]], true)
+        p.line(2.7, 10.0, 10.7, 10.0)
+        p.poly([[6.7, 14.0], [10.7, 14.0], [10.7, 10.0]], false)
+        p.poly([[11.7, 2.0], [14.5, 4.8], [11.7, 7.6], [8.9, 4.8]], true)
     } elif name == "clear_all" {
         // Three lines (a list), a cross after the last.
         p.line(2.0, 4.0, 14.0, 4.0)
