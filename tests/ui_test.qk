@@ -2835,6 +2835,7 @@ define test_file_icons() -> void {
         test.assert_true(ui.has_file_icon(String(n)))
     }
     test.assert_false(ui.has_file_icon("plus"))
+    for n in ["trash", "split", "terminal"] { test.assert_true(ui.has_icon(String(n))) }
     if not window.available() { return }
     // A tree whose icon() names a drawn icon: drawn (pixels in its colour), not written.
     app := ui.App("t", 200, 80, headless=true)
