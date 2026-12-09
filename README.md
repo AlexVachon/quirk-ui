@@ -215,7 +215,9 @@ window; `title_bar=true` draws ui's own title bar. Window options:
 `min_width=`, `min_height=`, `max_width=`, `max_height=` (how far it can be
 resized), `maximized=`, `fullscreen=`, `always_on_top=`, `icon=` (an image
 file). Later, `app.win` is the `window.Window`: `set_size`, `move`,
-`center`, `set_fullscreen`, `set_always_on_top`... Set `root`, then `run(fps=60)`. `app.on_frame = fn() { ... }`
+`center`, `set_fullscreen`, `set_always_on_top`... `app.when_closing(fn)`
+runs just before the window closes (its size and place readable: open
+there next time), `app.when_closed(fn)` after (free what you loaded). Set `root`, then `run(fps=60)`. `app.on_frame = fn() { ... }`
 runs every frame; `app.step()` runs one frame and `app.dispatch(event)`
 routes one event — for your own loop or headless tests. Themes:
 `ui.dark()` (default), `ui.light()`, or your own `ui.Theme`.

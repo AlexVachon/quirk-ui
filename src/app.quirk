@@ -219,6 +219,7 @@ struct App {
     _hit_key: String         // the title bar's areas last told the window
     _timers: List
     _closing: List           // fn()s run once when it closes (when_closed)
+    _closing_soon: List      // fn()s run just before the window closes (when_closing)
     _closed: Bool
     _wake_draws: Bool        // the wake _next_wake gave is for a frame (not just a timer)
     _pv_dir: String          // QUIRK_UI_PREVIEW: a folder an IDE shows this app through ("": not previewed)
@@ -282,6 +283,8 @@ struct App {
         self.on_frame = null
         self.on_key = null
         self._closing = []
+        self._closing_soon = []
+        self.win.on_close = fn() { self._about_to_close() }
         self._closed = false
         self.tooltip_delay = 500
         self._capture = null
@@ -640,6 +643,24 @@ struct App {
     ---
     define when_closed(self, action: Callable) -> void {
         self._closing.append(action)
+    }
+
+    ---
+    Run `action()` just before the window closes (close(), its close button),
+    while it's still open: its size and place (`app.win.position()`,
+    `maximized()`...) can be read — to open there next time.
+    ---
+    define when_closing(self, action: Callable) -> void {
+        self._closing_soon.append(action)
+    }
+
+    define _about_to_close(self) -> void {
+        actions := self._closing_soon
+        self._closing_soon = []
+        for x in actions {
+            f: Callable = x
+            f()
+        }
     }
 
     // Closed: its when_closed actions (once), then the theme's fonts.

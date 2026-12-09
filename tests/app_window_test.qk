@@ -43,3 +43,16 @@ define test_app_resized_through_win() -> void {
     test.assert_eq(app.root.height, 180)
     app.close()
 }
+
+// ui 1.37.0: when_closing runs before the window closes (its size and
+// place readable), when_closed after.
+define test_app_when_closing() -> void {
+    if not window.available() { return }
+    app := ui.App("closing", 220, 140, headless=true)
+    app.win.move(30, 40)
+    seen := []
+    app.when_closing(fn() { seen.append("closing " + app.win.width().str() + " " + String(app.win.position())) })
+    app.when_closed(fn() { seen.append("closed " + app.win.is_open().str()) })
+    app.close()
+    test.assert_eq(seen, ["closing 220 [30, 40]", "closed false"])
+}
