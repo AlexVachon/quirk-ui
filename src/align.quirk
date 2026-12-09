@@ -1,0 +1,85 @@
+// ui: Align, Center — a widget at its own size, placed in a bigger box
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _max, _min }
+from .theme use { Theme }
+from .widget use { Widget }
+
+---
+`child` at its own size inside the box Align gets: `h` "start" (left),
+"center", "end" (right) or "stretch" (its whole width); `v` the same
+top to bottom; `margin` pixels kept clear around it. A button centred
+in a tall row: `ui.Align(ui.Button("OK"), v="center")`; a badge at a
+corner: `ui.Align(badge, h="end", v="start", margin=4)` (in a Stack).
+A hidden child takes no room (and shows again when made visible). It
+expands when its child does. Only the child's box is "it" for the mouse:
+what's under an Align in a Stack still gets clicks around the child.
+---
+struct Align : Widget {
+    child: Widget
+    h: String
+    v: String
+    margin: Int
+
+    define __init(self, child: Widget, h: String = "center", v: String = "center", margin: Int = 0, expand: Bool = false) -> void {
+        super().__init()
+        self.child = child
+        self.h = h
+        self.v = v
+        self.margin = margin
+        self.expand = expand
+    }
+
+    define children(self) -> List {
+        return [self.child]
+    }
+
+    define measure(self, t: Theme) -> void {
+        // (measured even hidden: a container doesn't measure what's hidden, and
+        // the child shown again would never be noticed)
+        self.child.measure(t)
+        if self.child.expand { self.expand = true }
+        if not self.child.visible {
+            self.min_w = 0
+            self.min_h = 0
+            return
+        }
+        self.min_w = self.child.min_w + 2 * self.margin
+        self.min_h = self.child.min_h + 2 * self.margin
+    }
+
+    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        if not self.child.visible { return }
+        aw := _max(0, width - 2 * self.margin)
+        ah := _max(0, height - 2 * self.margin)
+        cw := self.h == "stretch" ? aw : _min(self.child.min_w, aw)
+        ch := self.v == "stretch" ? ah : _min(self.child.min_h, ah)
+        self.child.place(x + self.margin + _offset(self.h, aw, cw), y + self.margin + _offset(self.v, ah, ch), cw, ch)
+    }
+
+    define contains(self, px: Int, py: Int) -> Bool {
+        return self.child.visible and self.child.contains(px, py)
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        if self.child.visible { self.child.draw(win, t) }
+    }
+}
+
+--- `child` centred both ways in the box it gets: `ui.Align(child)`. ---
+define Center(child: Widget) -> Align {
+    return Align(child)
+}
+
+// Where a piece `size` long goes in `room`: "start" (and "stretch") 0, "center", "end".
+define _offset(how: String, room: Int, size: Int) -> Int {
+    if how == "center" { return _max(0, (room - size) / 2) }
+    if how == "end" { return _max(0, room - size) }
+    return 0
+}

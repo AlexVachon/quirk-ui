@@ -5,7 +5,7 @@ from typing.collections.list use { List }
 use window
 use fs
 use sys
-from .util use { mix, _a11y_counter, _clamp, _clips, _max, _popups }
+from .util use { mix, _a11y_counter, _clamp, _clips, _max, _popups, _relayout }
 from .theme use { dark, Theme }
 from .style use { Style, _set_or }
 from .widget use { Widget, _focused_in }
@@ -674,6 +674,18 @@ struct App {
 
     --- Measure and place the tree to fill the window. ---
     define layout(self) -> void {
+        // (twice more at most: a Wrap's height comes from the width it got)
+        _relayout[0] = false
+        self._layout_once()
+        n := 0
+        while _relayout[0] and n < 2 {
+            _relayout[0] = false
+            self._layout_once()
+            n = n + 1
+        }
+    }
+
+    define _layout_once(self) -> void {
         tree := self._tree()
         tree.measure(self.theme)
         if self.title_bar == null {

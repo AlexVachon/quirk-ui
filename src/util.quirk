@@ -47,3 +47,7 @@ _popups := []
 
 // Where the title bar ends (y), for popups placed under it (Palette); 0 without one.
 _bar_bottom := [0]
+
+// Set by a widget whose height depends on the width it was given (Wrap)
+// when that changed in `place`: App.layout measures and places again.
+_relayout := [false]

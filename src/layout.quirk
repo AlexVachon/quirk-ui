@@ -3,15 +3,20 @@
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
 use window
-from .util use { _max }
+from .util use { _max, _min }
 from .theme use { Theme }
 from .widget use { Widget, draw_box }
 from .style use { Style, _set_or }
 from .look use { style_for }
+from .align use { _offset }
 
 ---
 Children stacked top to bottom, each as wide as the column. Free height
-goes to children with `expand = true`. Its style ("column"; a Panel's:
+goes to children with `expand = true`. `align` puts each child across:
+"stretch" (as wide as the column), "start", "center", "end" (at its own
+width); `justify`, when no child expands, where they go down it:
+"start", "center", "end", or "between" (the free height shared between
+them). Its style ("column"; a Panel's:
 "panel") can give it a `background`, a `border` / `border_color` and
 `radius` corners; a Panel is the theme's surface with a 1 px border
 unless its style says otherwise.
@@ -21,13 +26,18 @@ struct Column : Widget {
     spacing: Int
     background: Bool
     fill: Int                // a colour to fill it with, no border (-1: none) — a side panel
+    align: String            // across: "stretch", "start", "center", "end"
+    justify: String          // down, when nothing expands: "start", "center", "end", "between"
     _kids: List
 
-    define __init(self, children: List, padding: Int = 0, spacing: Int = 8, expand: Bool = false) -> void {
+    define __init(self, children: List, padding: Int = 0, spacing: Int = 8, expand: Bool = false, align: String = "stretch",
+                  justify: String = "start") -> void {
         super().__init()
         self._kids = children
         self.padding = padding
         self.spacing = spacing
+        self.align = align
+        self.justify = justify
         self.background = false
         self.fill = -1
         self.expand = expand
@@ -67,16 +77,23 @@ struct Column : Widget {
         inner_w := width - 2 * self.padding
         free := height - self.min_h
         k := 0
+        n := 0
         for c in self._kids {
-            if c.visible and c.expand { k = k + 1 }
+            if c.visible {
+                n = n + 1
+                if c.expand { k = k + 1 }
+            }
         }
-        cy := y + self.padding
+        lead := k == 0 ? _justify_lead(self.justify, free, n) : 0
+        gap := self.spacing + (k == 0 ? _justify_gap(self.justify, free, n) : 0)
+        cy := y + self.padding + lead
         for c in self._kids {
             if c.visible {
                 ch := c.min_h
                 if c.expand and k > 0 and free > 0 { ch = ch + free / k }
-                c.place(x + self.padding, cy, inner_w, ch)
-                cy = cy + ch + self.spacing
+                cw := self.align == "stretch" ? inner_w : _min(c.min_w, inner_w)
+                c.place(x + self.padding + _offset(self.align, inner_w, cw), cy, cw, ch)
+                cy = cy + ch + gap
             }
         }
     }
@@ -98,19 +115,28 @@ struct Column : Widget {
 
 ---
 Children side by side, each as tall as the row. Free width goes to
-children with `expand = true`. Its style ("row") can give it a
+children with `expand = true`. `align` puts each child up and down:
+"stretch" (as tall as the row), "start", "center", "end" (at its own
+height); `justify`, when no child expands, where they go along it:
+"start", "center", "end", or "between" (the free width shared between
+them): `ui.Row([title, close], justify="between", align="center")`. Its style ("row") can give it a
 `background`, a `border` / `border_color` and `radius` corners.
 ---
 struct Row : Widget {
     padding: Int
     spacing: Int
+    align: String            // up and down: "stretch", "start", "center", "end"
+    justify: String          // along, when nothing expands: "start", "center", "end", "between"
     _kids: List
 
-    define __init(self, children: List, padding: Int = 0, spacing: Int = 8, expand: Bool = false) -> void {
+    define __init(self, children: List, padding: Int = 0, spacing: Int = 8, expand: Bool = false, align: String = "stretch",
+                  justify: String = "start") -> void {
         super().__init()
         self._kids = children
         self.padding = padding
         self.spacing = spacing
+        self.align = align
+        self.justify = justify
         self.expand = expand
     }
 
@@ -148,16 +174,23 @@ struct Row : Widget {
         inner_h := height - 2 * self.padding
         free := width - self.min_w
         k := 0
+        n := 0
         for c in self._kids {
-            if c.visible and c.expand { k = k + 1 }
+            if c.visible {
+                n = n + 1
+                if c.expand { k = k + 1 }
+            }
         }
-        cx := x + self.padding
+        lead := k == 0 ? _justify_lead(self.justify, free, n) : 0
+        gap := self.spacing + (k == 0 ? _justify_gap(self.justify, free, n) : 0)
+        cx := x + self.padding + lead
         for c in self._kids {
             if c.visible {
                 cw := c.min_w
                 if c.expand and k > 0 and free > 0 { cw = cw + free / k }
-                c.place(cx, y + self.padding, cw, inner_h)
-                cx = cx + cw + self.spacing
+                ch := self.align == "stretch" ? inner_h : _min(c.min_h, inner_h)
+                c.place(cx, y + self.padding + _offset(self.align, inner_h, ch), cw, ch)
+                cx = cx + cw + gap
             }
         }
     }
@@ -168,6 +201,21 @@ struct Row : Widget {
             if c.visible { c.draw(win, t) }
         }
     }
+}
+
+// Where the first child starts along a Row / Column (`free` pixels left, `n` children).
+define _justify_lead(how: String, free: Int, n: Int) -> Int {
+    if free <= 0 { return 0 }
+    if how == "center" { return free / 2 }
+    if how == "end" { return free }
+    if how == "between" and n == 1 { return 0 }
+    return 0
+}
+
+// The extra room between children ("between": the free room shared).
+define _justify_gap(how: String, free: Int, n: Int) -> Int {
+    if how != "between" or free <= 0 or n < 2 { return 0 }
+    return free / (n - 1)
 }
 
 // True if anyone styles this container (most aren't: nothing to resolve).

@@ -1,0 +1,68 @@
+// ui: Stack — widgets over each other
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _max }
+from .theme use { Theme }
+from .widget use { Widget }
+
+---
+Children over each other, each given the whole box: the first at the
+bottom, each next one drawn over it and offered the mouse first (where
+it is — an `Align` is only its child's box). Notifications over a page:
+`ui.Stack([page, ui.Align(toasts, h="end", v="end", margin=10)], expand=true)`.
+It asks for the room of its biggest child, and expands when told to or
+when one of its children does.
+---
+struct Stack : Widget {
+    _kids: List
+
+    define __init(self, children: List, expand: Bool = false) -> void {
+        super().__init()
+        self._kids = children
+        self.expand = expand
+    }
+
+    define children(self) -> List {
+        return self._kids
+    }
+
+    --- Add a widget on top. ---
+    define add(self, w: Widget) -> void {
+        self._kids.append(w)
+    }
+
+    define measure(self, t: Theme) -> void {
+        mw := 0
+        mh := 0
+        for c in self._kids {
+            w: Widget = c
+            w.measure(t)                       // (an Align measures a hidden child too)
+            if not w.visible { continue }
+            if w.expand { self.expand = true }
+            mw = _max(mw, w.min_w)
+            mh = _max(mh, w.min_h)
+        }
+        self.min_w = mw
+        self.min_h = mh
+    }
+
+    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        for c in self._kids {
+            w: Widget = c
+            if w.visible { w.place(x, y, width, height) }
+        }
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        for c in self._kids {
+            w: Widget = c
+            if w.visible { w.draw(win, t) }
+        }
+    }
+}

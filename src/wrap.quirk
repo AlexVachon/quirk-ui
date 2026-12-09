@@ -1,0 +1,144 @@
+// ui: Wrap — children in lines, onto the next one when a line is full
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _max, _relayout }
+from .theme use { Theme }
+from .widget use { Widget }
+
+---
+Children side by side at their own sizes, going on to a new line when
+the next one doesn't fit — tags, chips, a toolbar that's too narrow:
+`ui.Wrap([chip1, chip2, chip3], spacing=6, line_spacing=6)`. `align`
+places each line: "start", "center" or "end"; `padding` all round. Its
+height follows the width it's given (the App lays out again when it
+changes); it asks for the width of its widest child.
+---
+struct Wrap : Widget {
+    spacing: Int
+    line_spacing: Int
+    padding: Int
+    align: String
+    _kids: List
+
+    define __init(self, children: List, spacing: Int = 8, line_spacing: Int = 8, padding: Int = 0, align: String = "start",
+                  expand: Bool = false) -> void {
+        super().__init()
+        self._kids = children
+        self.spacing = spacing
+        self.line_spacing = line_spacing
+        self.padding = padding
+        self.align = align
+        self.expand = expand
+    }
+
+    define children(self) -> List {
+        return self._kids
+    }
+
+    --- Add a widget at the end. ---
+    define add(self, w: Widget) -> void {
+        self._kids.append(w)
+    }
+
+    define measure(self, t: Theme) -> void {
+        widest := 0
+        total := 0
+        n := 0
+        for c in self._kids {
+            w: Widget = c
+            if not w.visible { continue }
+            w.measure(t)
+            widest = _max(widest, w.min_w)
+            total = total + w.min_w
+            n = n + 1
+        }
+        if n > 1 { total = total + self.spacing * (n - 1) }
+        self.min_w = widest + 2 * self.padding
+        // (before it's placed: all on one line; then at the width it got)
+        inner := self.width > 0 ? self.width - 2 * self.padding : total
+        self.min_h = self._height(_wrap_lines(self._kids, inner, self.spacing))
+    }
+
+    // The lines' height together, padding included.
+    define _height(self, lines: List) -> Int {
+        h := 0
+        for l in lines {
+            line: List = l
+            lh: Int = line[3]
+            h = h + lh
+        }
+        if lines.length() > 1 { h = h + self.line_spacing * (lines.length() - 1) }
+        return h + 2 * self.padding
+    }
+
+    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        inner := _max(0, width - 2 * self.padding)
+        lines := _wrap_lines(self._kids, inner, self.spacing)
+        if self._height(lines) != self.min_h { _relayout[0] = true }     // (the height it asked for was for another width)
+        cy := y + self.padding
+        for l in lines {
+            line: List = l
+            first: Int = line[0]
+            last: Int = line[1]
+            lw: Int = line[2]
+            lh: Int = line[3]
+            cx := x + self.padding
+            if self.align == "center" { cx = cx + _max(0, (inner - lw) / 2) }
+            if self.align == "end" { cx = cx + _max(0, inner - lw) }
+            i := first
+            while i < last {
+                w: Widget = self._kids[i]
+                if w.visible {
+                    w.place(cx, cy + (lh - w.min_h) / 2, w.min_w, w.min_h)
+                    cx = cx + w.min_w + self.spacing
+                }
+                i = i + 1
+            }
+            cy = cy + lh + self.line_spacing
+        }
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        for c in self._kids {
+            w: Widget = c
+            if w.visible { w.draw(win, t) }
+        }
+    }
+}
+
+// The lines `kids` make in `width`: [first index, end index, width, height]
+// each (a child wider than the line: alone on its own).
+define _wrap_lines(kids: List, width: Int, spacing: Int) -> List {
+    lines := []
+    first := 0
+    lw := 0
+    lh := 0
+    count := 0
+    i := 0
+    while i < kids.length() {
+        w: Widget = kids[i]
+        if w.visible {
+            need := count > 0 ? lw + spacing + w.min_w : w.min_w
+            if count > 0 and need > width {
+                lines.append([first, i, lw, lh])
+                first = i
+                lw = w.min_w
+                lh = w.min_h
+                count = 1
+            } else {
+                lw = need
+                lh = _max(lh, w.min_h)
+                count = count + 1
+            }
+        }
+        i = i + 1
+    }
+    if count > 0 { lines.append([first, kids.length(), lw, lh]) }
+    return lines
+}

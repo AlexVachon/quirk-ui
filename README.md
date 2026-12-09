@@ -187,6 +187,27 @@ row of tabs (click, Left / Right, or Ctrl+Tab); `tabs.add(title, page)`. Any wid
 gets a share of its container's free space; `visible = false` hides it,
 `enabled = false` dims it.
 
+A Row's or Column's children can line up across it — `align="stretch"`
+(the default), `"start"`, `"center"`, `"end"` — and, when none expands,
+along it — `justify="start"` (the default), `"center"`, `"end"`,
+`"between"`:
+
+```quirk
+header := ui.Row([title, ui.Button("Close")], justify="between", align="center")
+```
+
+| | |
+|---|---|
+| `ui.Align(child, h=, v=, margin=)` | `child` at its own size in the box it gets: `h` / `v` "start", "center", "end", "stretch"; `ui.Center(child)` both centred |
+| `ui.Pad(child, all=, x=, y=, top=, right=, bottom=, left=)` | room on each side (the most specific wins) |
+| `ui.Sized(child, width=, height=, min_width=, max_width=, min_height=, max_height=, h=, v=)` | a fixed size, or limits; `h` / `v` place it when there's more room: `ui.Sized(text, max_width=600, h="center")` |
+| `ui.Stack([base, overlay, ...])` | each over the whole box, the last on top (drawn over, clicked first): `ui.Stack([page, ui.Align(toasts, h="end", v="end", margin=10)])` |
+| `ui.Wrap(children, spacing=, line_spacing=, align=)` | side by side, onto a new line when one is full (tags, chips); its height follows its width |
+
+The wrappers (Align, Pad, Sized) expand when their child does, take no
+room while it's hidden, and are only their child's box for the mouse —
+what's under one in a Stack still gets the clicks around it.
+
 ## App
 
 `ui.App(title, width, height, theme=, resizable=, headless=)` opens the

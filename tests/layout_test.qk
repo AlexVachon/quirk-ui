@@ -1,0 +1,177 @@
+// ui 1.35.0: Align / Center, Pad, Sized, Stack, Wrap; Row and Column
+// align / justify. Laid out headless; skipped (passes) without SDL2.
+use window
+use ui
+use test
+
+define new_app(w: Int = 400, h: Int = 300) -> ui.App {
+    return ui.App("layout test", w, h, headless=true)
+}
+
+define click(app: ui.App, x: Int, y: Int) -> void {
+    d := window.Event("mouse_down")
+    d.x = x
+    d.y = y
+    d.button = 1
+    app.dispatch(d)
+    u := window.Event("mouse_up")
+    u.x = x
+    u.y = y
+    u.button = 1
+    app.dispatch(u)
+}
+
+// Align: its child at its own size, where it says; a hidden one takes no room.
+define test_align() -> void {
+    if not window.available() { return }
+    app := new_app()
+    b := ui.Button("OK")
+    a := ui.Align(b, h="end", v="center", margin=4)
+    app.root = ui.Column([a], padding=0, expand=true)
+    a.expand = true
+    app.layout()
+    test.assert_eq(b.x + b.width, 400 - 4)
+    test.assert_eq(b.y + b.height / 2, 300 / 2)
+    test.assert_eq(b.width, b.min_w)
+    c := ui.Center(ui.Label("mid"))
+    app.root = ui.Column([c], padding=0)
+    c.expand = true
+    app.layout()
+    l: ui.Widget = c.child
+    test.assert_eq(l.x, (400 - l.min_w) / 2)
+    s := ui.Align(ui.Label("wide"), h="stretch")
+    app.root = ui.Column([s], padding=0)
+    app.layout()
+    test.assert_eq(s.child.width, 400)
+    b.visible = false
+    app.root = ui.Row([a, ui.Label("x")], padding=0)
+    app.layout()
+    test.assert_eq(a.min_w, 0)
+    b.visible = true
+    app.layout()
+    test.assert_true(a.min_w > 0)                     // (shown again: noticed)
+    app.close()
+}
+
+// Pad: each side, the most specific given.
+define test_pad() -> void {
+    if not window.available() { return }
+    app := new_app()
+    l := ui.Label("hi")
+    p := ui.Pad(l, all=2, x=10, top=20)
+    app.root = ui.Column([p], padding=0)
+    app.layout()
+    test.assert_eq(l.x, 10)
+    test.assert_eq(l.y, 20)
+    test.assert_eq(p.min_w, l.min_w + 20)
+    test.assert_eq(p.min_h, l.min_h + 22)
+    test.assert_eq(l.width, 400 - 20)
+    app.close()
+}
+
+// Sized: a fixed width, a max width centred, a min height.
+define test_sized() -> void {
+    if not window.available() { return }
+    app := new_app()
+    a := ui.Label("a")
+    fixed := ui.Sized(a, width=120)
+    b := ui.Label("b")
+    capped := ui.Sized(b, max_width=200, h="center")
+    c := ui.Label("c")
+    tall := ui.Sized(c, min_height=50)
+    app.root = ui.Column([fixed, capped, tall], padding=0)
+    app.layout()
+    test.assert_eq(fixed.min_w, 120)
+    test.assert_eq(a.width, 120)
+    test.assert_eq(b.width, 200)
+    test.assert_eq(b.x, 100)
+    test.assert_eq(tall.min_h, 50)
+    app.close()
+}
+
+// Stack: every child over the whole box, the last drawn on top and clicked first; under an Align, the base still gets clicks.
+define test_stack() -> void {
+    if not window.available() { return }
+    app := new_app()
+    base_clicks := []
+    top_clicks := []
+    base := ui.Button("base", on_click=fn() { base_clicks.append(1) }, expand=true)
+    top := ui.Button("top", on_click=fn() { top_clicks.append(1) })
+    st := ui.Stack([base, ui.Align(top, h="end", v="end", margin=10)])
+    app.root = ui.Column([st], padding=0)
+    app.layout()
+    test.assert_true(st.expand)                       // (its base expands)
+    test.assert_eq(base.width, 400)
+    test.assert_eq(base.height, 300)
+    test.assert_eq(top.x + top.width, 390)
+    click(app, top.x + 4, top.y + 4)
+    test.assert_eq(top_clicks.length(), 1)
+    test.assert_eq(base_clicks.length(), 0)
+    click(app, 20, 20)                                // (beside the overlay: the base)
+    test.assert_eq(base_clicks.length(), 1)
+    app.close()
+}
+
+// Wrap: onto the next line when one is full; its height follows its width.
+define test_wrap() -> void {
+    if not window.available() { return }
+    app := new_app(200, 300)
+    chips := []
+    for i in 0..6 { chips.append(ui.Sized(ui.Label("c" + String(i)), width=50, height=20)) }
+    w := ui.Wrap(chips, spacing=10, line_spacing=5)
+    app.root = ui.Column([w], padding=0)
+    app.layout()
+    // 200 wide: 50 + 10 + 50 + 10 + 50 = 170 fits three, a fourth would be 230.
+    c3: ui.Widget = chips[3]
+    test.assert_eq(c3.x, 0)
+    test.assert_eq(c3.y, 25)
+    test.assert_eq(w.min_h, 45)                       // (two lines: laid out again at its width)
+    test.assert_eq(w.height, 45)
+    c2: ui.Widget = chips[2]
+    test.assert_eq(c2.x, 120)
+    centred := ui.Wrap([ui.Sized(ui.Label("x"), width=40, height=10)], align="center")
+    app.root = ui.Column([centred], padding=0)
+    app.layout()
+    one: ui.Widget = centred.children()[0]
+    test.assert_eq(one.x, 80)
+    app.close()
+}
+
+// Row / Column: align across, justify along.
+define test_row_align_justify() -> void {
+    if not window.available() { return }
+    app := new_app()
+    a := ui.Button("a")
+    b := ui.Button("b")
+    r := ui.Row([a, b], padding=0, spacing=0, align="center", justify="between")
+    r.expand = true
+    app.root = ui.Column([r], padding=0)
+    app.layout()
+    test.assert_eq(a.x, 0)
+    test.assert_eq(b.x + b.width, 400)
+    test.assert_eq(a.height, a.min_h)
+    test.assert_eq(a.y, (300 - a.min_h) / 2)
+    e := ui.Button("end")
+    r2 := ui.Row([e], padding=0, justify="end")
+    app.root = ui.Column([r2], padding=0)
+    app.layout()
+    test.assert_eq(e.x + e.width, 400)
+    l := ui.Label("narrow")
+    col := ui.Column([l], padding=0, align="center")
+    app.root = col
+    app.layout()
+    test.assert_eq(l.width, l.min_w)
+    test.assert_eq(l.x, (400 - l.min_w) / 2)
+    m := ui.Label("m")
+    col2 := ui.Column([m], padding=0, justify="center")
+    app.root = col2
+    app.layout()
+    test.assert_eq(m.y, (300 - m.min_h) / 2)
+    // (the default: as before — stretched, from the start)
+    d := ui.Button("d")
+    app.root = ui.Row([d], padding=0)
+    app.layout()
+    test.assert_eq(d.height, 300)
+    test.assert_eq(d.x, 0)
+    app.close()
+}

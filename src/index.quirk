@@ -39,6 +39,12 @@ Layout:
   `ui.ScrollView(content, height=200)`      — scrolls content that's taller
   `ui.Tabs(titles, pages)`                  — one page at a time under a row of tabs
   `ui.Spacer()`                             — takes the free space
+  `ui.Row(..., align="center", justify="between")` — across / along
+  `ui.Align(child, h=, v=, margin=)`, `ui.Center(child)` — at its own size in a bigger box
+  `ui.Pad(child, all=, x=, y=, top=, right=, bottom=, left=)` — room on each side
+  `ui.Sized(child, width=, height=, max_width=, min_width=, ...)` — a fixed size, or limits
+  `ui.Stack([base, overlay])`               — over each other (the last on top)
+  `ui.Wrap(children, spacing=)`             — in lines, onto the next when one is full
 
 Every widget can `expand` (take a share of its container's free
 space), be hidden (`visible = false`) or disabled (`enabled = false`).
@@ -88,6 +94,10 @@ from .widget use { Widget, tooltip }
 from .style use { Style }
 from .look use { style_for, part_for, styled }
 from .layout use { Column, Row, Panel, Spacer }
+from .align use { Align, Center }
+from .sizing use { Pad, Sized }
+from .stack use { Stack }
+from .wrap use { Wrap }
 from .controls use { Label, Button, Checkbox, Slider, RadioGroup, ProgressBar }
 from .text_edit use { TextEdit }
 from .text_input use { TextInput }

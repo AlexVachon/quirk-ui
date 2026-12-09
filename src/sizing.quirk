@@ -1,0 +1,158 @@
+// ui: Pad (room on each side), Sized (a fixed size, or limits)
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _max, _min }
+from .theme use { Theme }
+from .widget use { Widget }
+from .align use { _offset }
+
+---
+`child` with room around it, side by side: `all` on every side, `x`
+left and right, `y` top and bottom, or `top`, `right`, `bottom`, `left`
+each (the most specific wins; -1: not given). `ui.Pad(label, x=12, y=4)`,
+`ui.Pad(list, top=8)`. A hidden child takes no room, padding included.
+It expands when its child does.
+---
+struct Pad : Widget {
+    child: Widget
+    top: Int
+    right: Int
+    bottom: Int
+    left: Int
+
+    define __init(self, child: Widget, all: Int = 0, x: Int = -1, y: Int = -1, top: Int = -1, right: Int = -1,
+                  bottom: Int = -1, left: Int = -1, expand: Bool = false) -> void {
+        super().__init()
+        self.child = child
+        self.top = _side(top, y, all)
+        self.bottom = _side(bottom, y, all)
+        self.left = _side(left, x, all)
+        self.right = _side(right, x, all)
+        self.expand = expand
+    }
+
+    define children(self) -> List {
+        return [self.child]
+    }
+
+    define measure(self, t: Theme) -> void {
+        self.child.measure(t)
+        if self.child.expand { self.expand = true }
+        if not self.child.visible {
+            self.min_w = 0
+            self.min_h = 0
+            return
+        }
+        self.min_w = self.child.min_w + self.left + self.right
+        self.min_h = self.child.min_h + self.top + self.bottom
+    }
+
+    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        if not self.child.visible { return }
+        self.child.place(x + self.left, y + self.top, _max(0, width - self.left - self.right), _max(0, height - self.top - self.bottom))
+    }
+
+    define contains(self, px: Int, py: Int) -> Bool {
+        return self.child.visible and self.child.contains(px, py)
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        if self.child.visible { self.child.draw(win, t) }
+    }
+}
+
+---
+`child` at a fixed size or within limits, in pixels (-1: not given):
+`width` / `height` the size it asks for and gets at most, `min_width` /
+`min_height` at least that, `max_width` / `max_height` never more —
+`ui.Sized(sidebar, width=240)`, `ui.Sized(text, max_width=600, h="center")`
+(a page's text no wider than 600, centred when there's more room). `h` /
+`v` place the child when its box is smaller than the room: "start",
+"center", "end". It expands when its child does.
+---
+struct Sized : Widget {
+    child: Widget
+    want_w: Int
+    want_h: Int
+    least_w: Int
+    least_h: Int
+    most_w: Int
+    most_h: Int
+    h: String
+    v: String
+
+    define __init(self, child: Widget, width: Int = -1, height: Int = -1, min_width: Int = -1, min_height: Int = -1,
+                  max_width: Int = -1, max_height: Int = -1, h: String = "start", v: String = "start", expand: Bool = false) -> void {
+        super().__init()
+        self.child = child
+        self.want_w = width
+        self.want_h = height
+        self.least_w = min_width
+        self.least_h = min_height
+        self.most_w = max_width
+        self.most_h = max_height
+        self.h = h
+        self.v = v
+        self.expand = expand
+    }
+
+    define children(self) -> List {
+        return [self.child]
+    }
+
+    define measure(self, t: Theme) -> void {
+        self.child.measure(t)
+        if self.child.expand { self.expand = true }
+        if not self.child.visible {
+            self.min_w = 0
+            self.min_h = 0
+            return
+        }
+        self.min_w = _limit(self.want_w >= 0 ? self.want_w : self.child.min_w, self.least_w, self.most_w)
+        self.min_h = _limit(self.want_h >= 0 ? self.want_h : self.child.min_h, self.least_h, self.most_h)
+    }
+
+    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        if not self.child.visible { return }
+        cw := width
+        if self.want_w >= 0 { cw = _min(cw, _max(self.want_w, self.least_w)) }
+        if self.most_w >= 0 { cw = _min(cw, self.most_w) }
+        ch := height
+        if self.want_h >= 0 { ch = _min(ch, _max(self.want_h, self.least_h)) }
+        if self.most_h >= 0 { ch = _min(ch, self.most_h) }
+        self.child.place(x + _offset(self.h, width, cw), y + _offset(self.v, height, ch), cw, ch)
+    }
+
+    define contains(self, px: Int, py: Int) -> Bool {
+        return self.child.visible and self.child.contains(px, py)
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        if self.child.visible { self.child.draw(win, t) }
+    }
+}
+
+// A side's padding: its own, else its axis's, else all's.
+define _side(own: Int, axis: Int, all: Int) -> Int {
+    if own >= 0 { return own }
+    if axis >= 0 { return axis }
+    return _max(0, all)
+}
+
+// `v` within [least, most] (-1: no limit).
+define _limit(v: Int, least: Int, most: Int) -> Int {
+    out := v
+    if least >= 0 { out = _max(out, least) }
+    if most >= 0 { out = _min(out, most) }
+    return out
+}
