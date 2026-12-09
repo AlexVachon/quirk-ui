@@ -7,12 +7,16 @@ from .util use { mix, _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { draw_box, _clip_pop, _clip_push, _ink, _sel_color }
 from .text_edit use { TextEdit }
+from .style use { Style, _set_or }
+from .look use { style_for }
 
 ---
 A one-line text field. Type when it has the focus (click it or Tab to
 it); editing, selection and copy / paste as described for `TextEdit`.
 `on_change(text)` runs on every edit, `on_submit(text)` on Enter.
-`columns` sets its width in characters.
+`columns` sets its width in characters. Its style ("text_input"):
+`background` its inside, `color` the text, `border` (1 unless set) and
+`border_color` its edge, `accent` the edge while it has the focus.
 ---
 struct TextInput : TextEdit {
     placeholder: String
@@ -20,6 +24,8 @@ struct TextInput : TextEdit {
     on_submit: Callable
     _scroll: Int
     _voff: Int
+    _text_ink: Int           // the text's colour this frame (its style's)
+    _fill: Int               // its inside's colour this frame
     // A placeholder names a field nothing else names, and describes it.
     define _a11y_fallback(self) -> String {
         if self.placeholder != "" { return self.placeholder }
@@ -32,11 +38,14 @@ struct TextInput : TextEdit {
 
 
     define __init(self, text: String = "", placeholder: String = "", on_change: Callable = null, on_submit: Callable = null, columns: Int = 20,
-                  expand: Bool = false, radius: Int = 0) -> void {
+                  expand: Bool = false, radius: Int = 0, style: Style = null, class_name: String = "") -> void {
         super().__init(text, on_change)
+        self.style = style
+        self.class_name = class_name
         self.expand = expand
         self.radius = radius
-        self.border = 1
+        self._text_ink = 0
+        self._fill = 0
         self.placeholder = placeholder
         self.columns = columns
         self.on_submit = on_submit
@@ -80,13 +89,18 @@ struct TextInput : TextEdit {
 
     define draw(self, win: window.Window, t: Theme) -> void {
         self._fix()
-        border := self.border_color != -1 ? self.border_color : t.border
+        st := style_for(self, "text_input", t)
+        if st.border == -1 { st.border = 1 }
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        border := _set_or(st.border_color, t.border)
         if self.focused {
-            border = t.accent
+            border = _set_or(st.accent, t.accent)
         } elif self.hovered {
             border = mix(border, t.text, 30)
         }
-        draw_box(win, self, t, t.input, border_ink=border)
+        self._fill = _set_or(now.background, _set_or(st.background, t.input))
+        self._text_ink = now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
+        draw_box(win, self, t, self._fill, border_ink=_set_or(now.border_color, border), look=st)
         self._t = t
         avail := _max(1, self.width - 16)
         n := self.text.length()
@@ -116,7 +130,7 @@ struct TextInput : TextEdit {
                     win.rect(sx, ty, self._span_w(a, b), t.line(), _sel_color(self, t))
                 }
             }
-            win.text(self.text.substring(self._scroll, end), self.x + 8, ty, _ink(self, t.text, t), scale=t.scale, font=t.font)
+            win.text(self.text.substring(self._scroll, end), self.x + 8, ty, self._text_ink, scale=t.scale, font=t.font)
         }
         if not self.focused { self._compose = "" }
         if self.focused {
@@ -124,15 +138,15 @@ struct TextInput : TextEdit {
             if self._compose != "" {
                 // Inline: the composition at the cursor, the rest after it.
                 _clip_push(win, self.x + 1, self.y + 1, self.width - 2, self.height - 2)
-                win.rect(cx, self.y + 1, _max(0, self.x + self.width - 1 - cx), self.height - 2, t.input)
+                win.rect(cx, self.y + 1, _max(0, self.x + self.width - 1 - cx), self.height - 2, self._fill)
                 cw := self._draw_compose(win, t, cx, ty)
                 if end > self.cursor {
-                    win.text(self.text.substring(self.cursor, end), cx + cw, ty, _ink(self, t.text, t), scale=t.scale, font=t.font)
+                    win.text(self.text.substring(self.cursor, end), cx + cw, ty, self._text_ink, scale=t.scale, font=t.font)
                 }
                 _clip_pop(win)
             } else {
                 win.text_input_area(cx, ty, 1, t.line())
-                if (window.ticks() / 530) % 2 == 0 { win.rect(cx, ty, _max(1, t.scale), t.line(), t.text) }
+                if (window.ticks() / 530) % 2 == 0 { win.rect(cx, ty, _max(1, t.scale), t.line(), self._text_ink) }
             }
         }
     }
@@ -160,7 +174,7 @@ struct TextInput : TextEdit {
                 win.rect(x0 + px, ty, pw, t.line(), _sel_color(self, t))
             }
         }
-        win.text(self.text, x0, ty, _ink(self, t.text, t), scale=t.scale, font=f)
+        win.text(self.text, x0, ty, self._text_ink, scale=t.scale, font=f)
         if not self.focused { self._compose = "" }
         if self.focused {
             cx := x0 + ccx
@@ -168,7 +182,7 @@ struct TextInput : TextEdit {
                 self._draw_compose(win, t, cx, ty)
             } else {
                 win.text_input_area(cx, ty, 1, t.line())
-                if (window.ticks() / 530) % 2 == 0 { win.rect(cx, ty, _max(1, t.scale), t.line(), t.text) }
+                if (window.ticks() / 530) % 2 == 0 { win.rect(cx, ty, _max(1, t.scale), t.line(), self._text_ink) }
             }
         }
         _clip_pop(win)

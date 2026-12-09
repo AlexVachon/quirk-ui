@@ -8,12 +8,15 @@ from .theme use { Theme }
 from .widget use { Widget, _focus_ring, _ink, draw_box }
 from .access use { AccessNode }
 from .icons use { draw_icon }
+from .style use { Style, _set_or }
+from .look use { style_for }
 
 ---
 Text. "\n" starts a new line. `color` -1 uses the theme's text colour;
 `align` is "left", "center" or "right"; `font_size` its size (0: the
 theme's); `background` (-1: none) with `radius` corners and `padding`
 around the text — a badge, a chip: `ui.Label("NEW", background=green, radius=8, padding=4)`.
+`style` / `class_name`: see ui.Style (its theme's kind: "label").
 ---
 struct Label : Widget {
     text: String
@@ -31,8 +34,11 @@ struct Label : Widget {
 
 
     define __init(self, text: String, color: Int = -1, align: String = "left", weight: String = "", expand: Bool = false,
-                  font_size: Int = 0, background: Int = -1, radius: Int = 0, padding: Int = -1, border: Int = 0) -> void {
+                  font_size: Int = 0, background: Int = -1, radius: Int = 0, padding: Int = -1, border: Int = 0,
+                  style: Style = null, class_name: String = "") -> void {
         super().__init()
+        self.style = style
+        self.class_name = class_name
         self.text = text
         self.color = color
         self.align = align
@@ -45,28 +51,34 @@ struct Label : Widget {
         self.border = border
     }
 
-    define _pad(self) -> Int {
-        return self.padding >= 0 ? self.padding : 0
+    --- How it looks: its theme's "label" style, its fields, its `style` (see style_for). ---
+    define look(self, t: Theme) -> Style {
+        return style_for(self, "label", t, Style(background=self.background, color=self.color, weight=self.weight))
     }
 
     define measure(self, t: Theme) -> void {
-        p := self._pad()
-        self.min_w = t.text_w(self.text, self.weight, self.font_size) + 2 * p
+        st := self.look(t)
+        p := _set_or(st.padding, 0)
+        fs := _set_or(st.font_size, 0)
+        self.min_w = t.text_w(self.text, st.weight, fs) + 2 * p
         lines := self.text.split("\n").length()
-        self.min_h = _max(1, lines) * t.line(self.font_size) + 2 * p
+        self.min_h = _max(1, lines) * t.line(fs) + 2 * p
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        draw_box(win, self, t, self.background)
-        c := self.color
-        if c == -1 { c = t.text }
-        p := self._pad()
-        tw := t.text_w(self.text, self.weight, self.font_size)
+        st := self.look(t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        draw_box(win, self, t, _set_or(now.background, st.background), border_ink=now.border_color, look=st)
+        c := _set_or(st.color, t.text)
+        ink := now.color != -1 ? now.color : _ink(self, c, t)
+        p := _set_or(st.padding, 0)
+        fs := _set_or(st.font_size, 0)
+        tw := t.text_w(self.text, st.weight, fs)
         tx := self.x + p
         if self.align == "center" { tx = self.x + (self.width - tw) / 2 }
         if self.align == "right" { tx = self.x + self.width - p - tw }
         ty := self.y + (self.height - self.min_h) / 2 + p
-        t.draw_text(win, self.text, tx, ty, _ink(self, c, t), weight=self.weight, size=self.font_size)
+        t.draw_text(win, self.text, tx, ty, ink, weight=st.weight, size=fs)
     }
 }
 
@@ -79,6 +91,8 @@ corners (half its height: a pill), `padding` around the text (-1: its
 own), `border` / `border_color`, `font_size` (0: the theme's), `icon`
 (a drawn icon before the text, icons.quirk's: "check"):
 `ui.Button("Update", radius=14, weight="semibold", color=green)`.
+`style` / `class_name`: see ui.Style (its theme's kind: "button") — its
+`hover` / `pressed` / `disabled` colours too.
 ---
 struct Button : Widget {
     text: String
@@ -104,8 +118,10 @@ struct Button : Widget {
 
     define __init(self, text: String, on_click: Callable = null, expand: Bool = false, color: Int = -1, text_color: Int = -1, weight: String = "",
                   radius: Int = 0, padding: Int = -1, border: Int = 0, border_color: Int = -1, font_size: Int = 0,
-                  icon: String = "") -> void {
+                  icon: String = "", style: Style = null, class_name: String = "") -> void {
         super().__init()
+        self.style = style
+        self.class_name = class_name
         self.text = text
         self.icon = icon
         self.on_click = on_click
@@ -126,20 +142,30 @@ struct Button : Widget {
         if self.enabled and self.on_click != null { self.on_click() }
     }
 
+    --- How it looks: its theme's "button" style, its fields, its `style` (see style_for). ---
+    define look(self, t: Theme) -> Style {
+        return style_for(self, "button", t, Style(background=self.color, color=self.text_color, weight=self.weight))
+    }
+
     define measure(self, t: Theme) -> void {
-        tw := t.text_w(self.text, self.weight, self.font_size)
+        st := self.look(t)
+        fs := _set_or(st.font_size, 0)
+        tw := t.text_w(self.text, st.weight, fs)
         if self.icon != "" { tw = tw + 16 + (self.text != "" ? 6 : 0) }
-        if self.padding >= 0 {
-            self.min_w = tw + 2 * self.padding + 2 * self.border
-            self.min_h = t.line(self.font_size) + 2 * self.padding + 2 * self.border
+        if st.padding >= 0 {
+            b := _set_or(st.border, 0)
+            self.min_w = tw + 2 * st.padding + 2 * b
+            self.min_h = t.line(fs) + 2 * st.padding + 2 * b
             return
         }
         self.min_w = tw + 4 * t.char_w()
-        self.min_h = t.line(self.font_size) + 12
+        self.min_h = t.line(fs) + 12
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        base := self.color != -1 ? self.color : t.accent
+        st := self.look(t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        base := _set_or(st.background, t.accent)
         bg := base
         if not self.enabled {
             bg = mix(base, t.background, 60)
@@ -148,15 +174,15 @@ struct Button : Widget {
         } elif self.hovered {
             bg = mix(base, window.white(), 15)
         }
-        draw_box(win, self, t, bg)
-        tw := t.text_w(self.text, self.weight, self.font_size)
-        ink := self.text_color != -1 ? self.text_color : t.accent_text
+        draw_box(win, self, t, _set_or(now.background, bg), border_ink=now.border_color, look=st)
+        fs := _set_or(st.font_size, 0)
+        tw := t.text_w(self.text, st.weight, fs)
+        ink := now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.accent_text), t)
         lead := self.icon != "" ? 16 + (self.text != "" ? 6 : 0) : 0
         x := self.x + (self.width - tw - lead) / 2
-        if lead > 0 { draw_icon(win, self.icon, x + 8, self.y + self.height / 2, 16, _ink(self, ink, t)) }
-        t.draw_text(win, self.text, x + lead, self.y + (self.height - t.line(self.font_size)) / 2,
-                    _ink(self, ink, t), weight=self.weight, size=self.font_size)
-        if self.focused { _focus_ring(win, self, t) }
+        if lead > 0 { draw_icon(win, self.icon, x + 8, self.y + self.height / 2, 16, ink) }
+        t.draw_text(win, self.text, x + lead, self.y + (self.height - t.line(fs)) / 2, ink, weight=st.weight, size=fs)
+        if self.focused { _focus_ring(win, self, t, radius=_set_or(st.radius, 0)) }
     }
 
     define handle(self, e: window.Event) -> Bool {
@@ -181,7 +207,8 @@ struct Button : Widget {
 
 ---
 A box that's ticked or not, with a label. `on_change(checked)` runs when
-the user toggles it.
+the user toggles it. Its style ("checkbox"): `background` the box,
+`border_color` its edge, `accent` the tick, `color` the label.
 ---
 struct Checkbox : Widget {
     text: String
@@ -206,8 +233,11 @@ struct Checkbox : Widget {
     }
 
 
-    define __init(self, text: String, checked: Bool = false, on_change: Callable = null, expand: Bool = false) -> void {
+    define __init(self, text: String, checked: Bool = false, on_change: Callable = null, expand: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
         super().__init()
+        self.style = style
+        self.class_name = class_name
         self.expand = expand
         self.text = text
         self.checked = checked
@@ -228,19 +258,23 @@ struct Checkbox : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
+        st := style_for(self, "checkbox", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
         s := t.line()
         bx := self.x
         by := self.y + (self.height - s) / 2
-        win.rect(bx, by, s, s, t.input)
-        border := t.border
-        if self.hovered { border = t.accent }
-        win.rect(bx, by, s, s, border, fill=false)
+        win.rect(bx, by, s, s, _set_or(now.background, _set_or(st.background, t.input)))
+        accent := _set_or(st.accent, t.accent)
+        border := _set_or(st.border_color, t.border)
+        if self.hovered { border = accent }
+        win.rect(bx, by, s, s, _set_or(now.border_color, border), fill=false)
         if self.checked {
             m := _max(2, s / 4)
-            win.rect(bx + m, by + m, s - 2 * m, s - 2 * m, _ink(self, t.accent, t))
+            win.rect(bx + m, by + m, s - 2 * m, s - 2 * m, now.accent != -1 ? now.accent : _ink(self, accent, t))
         }
-        win.text(self.text, bx + s + t.char_w(), self.y + (self.height - t.line()) / 2, _ink(self, t.text, t), scale=t.scale, font=t.font)
-        if self.focused { _focus_ring(win, self, t) }
+        ink := now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
+        win.text(self.text, bx + s + t.char_w(), self.y + (self.height - t.line()) / 2, ink, scale=t.scale, font=t.font)
+        if self.focused { _focus_ring(win, self, t, radius=0) }
     }
 
     define handle(self, e: window.Event) -> Bool {
@@ -265,7 +299,9 @@ struct Checkbox : Widget {
 
 ---
 Pick a number between `min` and `max` by dragging (or with the arrow
-keys, by `step`). `on_change(value)` runs when it moves.
+keys, by `step`). `on_change(value)` runs when it moves. Its style
+("slider"): `background` the track, `accent` the filled part (and the
+knob when hovered or held), `color` the knob.
 ---
 struct Slider : Widget {
     min: Int
@@ -296,8 +332,11 @@ struct Slider : Widget {
     }
 
 
-    define __init(self, min: Int = 0, max: Int = 100, value: Int = 50, on_change: Callable = null, step: Int = 1, expand: Bool = false) -> void {
+    define __init(self, min: Int = 0, max: Int = 100, value: Int = 50, on_change: Callable = null, step: Int = 1, expand: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
         super().__init()
+        self.style = style
+        self.class_name = class_name
         self.expand = expand
         self.min = min
         self.max = max
@@ -368,12 +407,15 @@ struct Slider : Widget {
         span := _max(1, self.width - 16)
         range := _max(1, self.max - self.min)
         kx := self.x + 8 + (self.value - self.min) * span / range
-        win.rect(self.x + 8, cy - 2, span, 4, t.border)
-        win.rect(self.x + 8, cy - 2, kx - self.x - 8, 4, _ink(self, t.accent, t))
-        knob := t.text
-        if self.pressed or self.hovered { knob = t.accent }
-        win.circle(kx, cy, _max(6, self.height / 3), _ink(self, knob, t))
-        if self.focused { _focus_ring(win, self, t) }
+        st := style_for(self, "slider", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        accent := _set_or(st.accent, t.accent)
+        win.rect(self.x + 8, cy - 2, span, 4, _set_or(now.background, _set_or(st.background, t.border)))
+        win.rect(self.x + 8, cy - 2, kx - self.x - 8, 4, now.accent != -1 ? now.accent : _ink(self, accent, t))
+        knob := _set_or(st.color, t.text)
+        if self.pressed or self.hovered { knob = accent }
+        win.circle(kx, cy, _max(6, self.height / 3), now.color != -1 ? now.color : _ink(self, knob, t))
+        if self.focused { _focus_ring(win, self, t, radius=0) }
     }
 }
 
@@ -381,7 +423,8 @@ struct Slider : Widget {
 One choice out of `options` (anything with `.str()`), shown as a column
 of round buttons. Click one, or Up / Down (Left / Right) when it has the
 focus. `selected` is the index (-1 = none); `on_change(index, item)` runs
-when it changes.
+when it changes. Its style ("radio"): `background` the circles,
+`border_color` their edge, `accent` the chosen one's dot, `color` the text.
 ---
 struct RadioGroup : Widget {
     options: List
@@ -418,8 +461,11 @@ struct RadioGroup : Widget {
     }
 
 
-    define __init(self, options: List, selected: Int = 0, on_change: Callable = null, expand: Bool = false) -> void {
+    define __init(self, options: List, selected: Int = 0, on_change: Callable = null, expand: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
         super().__init()
+        self.style = style
+        self.class_name = class_name
         self.expand = expand
         self.options = options
         self.selected = _clamp(selected, -1, options.length() - 1)
@@ -482,6 +528,12 @@ struct RadioGroup : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
+        st := style_for(self, "radio", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        accent := _set_or(st.accent, t.accent)
+        fill := _set_or(now.background, _set_or(st.background, t.input))
+        dot := now.accent != -1 ? now.accent : _ink(self, accent, t)
+        ink := now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
         s := t.line()
         r := s / 2
         i := 0
@@ -489,22 +541,23 @@ struct RadioGroup : Widget {
             ry := self.y + i * self._row_h
             cx := self.x + r
             cy := ry + self._row_h / 2
-            ring := t.border
-            if self.hovered { ring = t.accent }
-            win.circle(cx, cy, r, t.input)
-            win.circle(cx, cy, r, ring, fill=false)
-            if i == self.selected { win.circle(cx, cy, _max(2, r / 2), _ink(self, t.accent, t)) }
-            win.text(self.options[i].str(), self.x + s + t.char_w(), cy - t.line() / 2, _ink(self, t.text, t), scale=t.scale, font=t.font)
+            ring := _set_or(st.border_color, t.border)
+            if self.hovered { ring = accent }
+            win.circle(cx, cy, r, fill)
+            win.circle(cx, cy, r, _set_or(now.border_color, ring), fill=false)
+            if i == self.selected { win.circle(cx, cy, _max(2, r / 2), dot) }
+            win.text(self.options[i].str(), self.x + s + t.char_w(), cy - t.line() / 2, ink, scale=t.scale, font=t.font)
             i = i + 1
         }
-        if self.focused { _focus_ring(win, self, t) }
+        if self.focused { _focus_ring(win, self, t, radius=0) }
     }
 }
 
 ---
 How far along something is: `value` out of `max` (clamped), drawn as a
 filled bar. `show_text` adds the percentage. Set `value` as work
-progresses.
+progresses. Its style ("progress"): `background` the empty bar, `accent`
+the filled part, `border_color` its edge, `color` the percentage.
 ---
 struct ProgressBar : Widget {
     value: Int
@@ -524,8 +577,11 @@ struct ProgressBar : Widget {
     }
 
 
-    define __init(self, value: Int = 0, max: Int = 100, show_text: Bool = false, expand: Bool = false) -> void {
+    define __init(self, value: Int = 0, max: Int = 100, show_text: Bool = false, expand: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
         super().__init()
+        self.style = style
+        self.class_name = class_name
         self.value = value
         self.max = max
         self.show_text = show_text
@@ -544,14 +600,18 @@ struct ProgressBar : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        win.rect(self.x, self.y, self.width, self.height, t.input)
+        st := style_for(self, "progress", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        win.rect(self.x, self.y, self.width, self.height, _set_or(now.background, _set_or(st.background, t.input)))
         fill := (self.width - 2) * self.percent() / 100
-        if fill > 0 { win.rect(self.x + 1, self.y + 1, fill, self.height - 2, _ink(self, t.accent, t)) }
-        win.rect(self.x, self.y, self.width, self.height, t.border, fill=false)
+        bar := now.accent != -1 ? now.accent : _ink(self, _set_or(st.accent, t.accent), t)
+        if fill > 0 { win.rect(self.x + 1, self.y + 1, fill, self.height - 2, bar) }
+        win.rect(self.x, self.y, self.width, self.height, _set_or(now.border_color, _set_or(st.border_color, t.border)), fill=false)
         if self.show_text {
             label := self.percent().str() + "%"
             tw := t.text_w(label)
-            win.text(label, self.x + (self.width - tw) / 2, self.y + (self.height - t.line()) / 2, t.text, scale=t.scale, font=t.font)
+            win.text(label, self.x + (self.width - tw) / 2, self.y + (self.height - t.line()) / 2,
+                     _set_or(now.color, _set_or(st.color, t.text)), scale=t.scale, font=t.font)
         }
     }
 }

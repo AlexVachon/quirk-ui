@@ -7,6 +7,7 @@ from .util use { mix, _a11y_counter, _clips, _max, _min }
 from .theme use { Theme }
 from .menus use { Menu }
 from .access use { AccessNode }
+from .style use { Style, _set_or }
 
 ---
 What every widget has. Layout fills in `x`, `y`, `width`, `height` each
@@ -19,6 +20,9 @@ frame; `min_w` / `min_h` are the size the widget asks for.
   `context_menu` — a `ui.Menu` opened by a right-click on it (or null)
   `on_drag`  — `fn() => data`: the widget can be dragged, carrying `data`
   `on_drop`  — `fn(data)`: something dragged can be dropped on it
+  `style`    — a `ui.Style`: how it looks (over its theme's; see style.quirk)
+  `class_name` — its class in the theme's styles: "danger" takes
+               `theme.set_style("button.danger", ...)` for a Button
 To make your own widget, subclass it and override `measure`, `draw` and
 `handle` (and `children` for containers).
 ---
@@ -49,6 +53,8 @@ struct Widget {
     border: Int              // its box's border width (0: none)
     border_color: Int        // (-1: the theme's border)
     font_size: Int           // its text's size in pixels (0: the theme's; another needs Theme.use_family / use_inter)
+    style: Style             // how it looks, over the theme's style for its kind (null: the theme's)
+    class_name: String       // its class in the theme's styles ("danger": "button.danger"; spaces between more)
     _a11y_label: String
     _a11y_id: Int
 
@@ -79,6 +85,8 @@ struct Widget {
         self.border = 0
         self.border_color = -1
         self.font_size = 0
+        self.style = null
+        self.class_name = ""
         self._a11y_label = ""
         self._a11y_id = 0
     }
@@ -343,10 +351,11 @@ define tooltip(w: Widget, text: String) -> Widget {
     return w
 }
 
-// Draw the focus ring around a widget.
-define _focus_ring(win: window.Window, w: Widget, t: Theme) -> void {
-    if w.radius > 0 {
-        win.round_rect(w.x - 2, w.y - 2, w.width + 4, w.height + 4, w.radius + 2, t.focus, fill=false, border=1.5)
+// Draw the focus ring around a widget (its corners: `radius`; -1: its own).
+define _focus_ring(win: window.Window, w: Widget, t: Theme, radius: Int = -1) -> void {
+    r := radius >= 0 ? radius : w.radius
+    if r > 0 {
+        win.round_rect(w.x - 2, w.y - 2, w.width + 4, w.height + 4, r + 2, t.focus, fill=false, border=1.5)
         return
     }
     win.rect(w.x - 2, w.y - 2, w.width + 4, w.height + 4, t.focus, fill=false)
@@ -355,18 +364,26 @@ define _focus_ring(win: window.Window, w: Widget, t: Theme) -> void {
 ---
 A widget's box: `color` filled (-1: none) with its `radius` corners, then
 its `border` (`border_ink`; -1: its border_color, else the theme's) if it
-has one. Smooth at any scale.
+has one. Smooth at any scale. With `look` (its resolved Style: see
+`style_for`), the corners, border and border colour are that style's.
 ---
-define draw_box(win: window.Window, w: Widget, t: Theme, color: Int, border_ink: Int = -1) -> void {
+define draw_box(win: window.Window, w: Widget, t: Theme, color: Int, border_ink: Int = -1, look: Style = null) -> void {
     r := w.radius
+    bw := w.border
+    bc := w.border_color
+    if look != null {
+        r = _set_or(look.radius, 0)
+        bw = _set_or(look.border, 0)
+        bc = look.border_color
+    }
     if r > w.height / 2 { r = w.height / 2 }
     if color != -1 {
         if r > 0 { win.round_rect(w.x, w.y, w.width, w.height, r, color) } else { win.rect(w.x, w.y, w.width, w.height, color) }
     }
-    if w.border > 0 {
-        ink := border_ink != -1 ? border_ink : (w.border_color != -1 ? w.border_color : t.border)
-        if r > 0 or w.border > 1 {
-            win.round_rect(w.x, w.y, w.width, w.height, r, ink, fill=false, border=w.border)
+    if bw > 0 {
+        ink := border_ink != -1 ? border_ink : (bc != -1 ? bc : t.border)
+        if r > 0 or bw > 1 {
+            win.round_rect(w.x, w.y, w.width, w.height, r, ink, fill=false, border=bw)
         } else {
             win.rect(w.x, w.y, w.width, w.height, ink, fill=false)
         }

@@ -1,0 +1,51 @@
+// ui: a widget's style, resolved (style_for), and styled()
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+from .theme use { Theme }
+from .style use { Style }
+from .widget use { Widget }
+
+---
+How widget `w` of `kind` ("button") looks, every layer merged, each over
+the one before:
+  1. the theme's style for `kind` (Theme.set_style)
+  2. the theme's for `kind` + "." + each of its `class_name`s ("button.danger")
+  3. its own fields: `own` (the widget's: a Button's `color=`) over the
+     ones every widget has (`radius`, `padding`, `border`, `border_color`,
+     `font_size`: 0 there is unset)
+  4. its `style`
+Fields set nowhere stay unset (-1): the widget's own look. For a widget
+of your own: `st := ui.style_for(self, "my_widget", t)`, then
+`st.state(self.enabled, self.hovered, self.pressed, self.focused)` for
+the colours of the state it's in.
+---
+define style_for(w: Widget, kind: String, t: Theme, own: Style = null) -> Style {
+    st := t.style(kind)
+    if w.class_name != "" {
+        for c in w.class_name.split(" ") {
+            name := String(c).trim()
+            if name != "" {
+                cs := t.style(kind + "." + name)
+                if cs != null { st = cs.over(st) }
+            }
+        }
+    }
+    fields := Style(radius=w.radius > 0 ? w.radius : -1, padding=w.padding, border=w.border > 0 ? w.border : -1,
+                    border_color=w.border_color, font_size=w.font_size > 0 ? w.font_size : -1)
+    if own != null { fields = own.over(fields) }
+    st = fields.over(st)
+    if w.style != null { st = w.style.over(st) }
+    return st
+}
+
+---
+Give `w` a style and / or a class and return it — for building trees
+inline: `ui.styled(ui.Label("NEW"), ui.Style(background=green, radius=8))`,
+`ui.styled(ui.Button("Delete"), class_name="danger")`.
+---
+define styled(w: Widget, style: Style = null, class_name: String = "") -> Widget {
+    if style != null { w.style = style }
+    if class_name != "" { w.class_name = class_name }
+    return w
+}

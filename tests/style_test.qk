@@ -1,0 +1,201 @@
+// ui 1.33.0: ui.Style — a widget's own, the theme's per kind and class,
+// states (hover, pressed, focused, disabled), the title bar's. Drawn
+// headless; skipped (passes) without SDL2.
+use window
+use ui
+use test
+
+define new_app() -> ui.App {
+    return ui.App("style test", 400, 300, headless=true)
+}
+
+// A colour as the window reads it back (no alpha).
+define rgb(code: String) -> Int {
+    return window.hex(code) % 16777216
+}
+
+// The colour at (a little inside) the top-left of `w`.
+define at(app: ui.App, w: ui.Widget) -> Int {
+    return app.win.pixel(w.x + 3, w.y + w.height / 2)
+}
+
+// Over: a style's own fields win, unset ones come from the base (its states' too).
+define test_over() -> void {
+    base := ui.Style(background=1, color=2, radius=4, weight="bold", hover=ui.Style(background=5, color=6))
+    top := ui.Style(background=9, padding=3, hover=ui.Style(background=7))
+    st := top.over(base)
+    test.assert_eq(st.background, 9)
+    test.assert_eq(st.color, 2)
+    test.assert_eq(st.radius, 4)
+    test.assert_eq(st.padding, 3)
+    test.assert_eq(st.weight, "bold")
+    test.assert_eq(st.hover.background, 7)
+    test.assert_eq(st.hover.color, 6)
+    test.assert_eq(st.border, -1)
+    test.assert_true(ui.Style().over(null).background == -1)
+}
+
+// State: focused, then hover, pressed, disabled over it; nothing set: an empty Style.
+define test_state() -> void {
+    st := ui.Style(hover=ui.Style(background=1, color=1), pressed=ui.Style(background=2),
+                   focused=ui.Style(border_color=3), disabled=ui.Style(color=4))
+    test.assert_eq(st.state(true, false, false, false).background, -1)
+    test.assert_eq(st.state(true, true, false, false).background, 1)
+    pressed := st.state(true, true, true, true)
+    test.assert_eq(pressed.background, 2)
+    test.assert_eq(pressed.color, 1)
+    test.assert_eq(pressed.border_color, 3)
+    test.assert_eq(st.state(false, true, false, false).color, 4)
+    test.assert_eq(ui.Style().state(true, true, true, true).color, -1)
+}
+
+// Layers: the theme's kind, its class, the widget's fields, its style.
+define test_style_for_layers() -> void {
+    if not window.available() { return }
+    app := new_app()
+    t := app.theme
+    t.set_style("button", ui.Style(background=1, color=1, radius=6, padding=2))
+    t.set_style("button.danger", ui.Style(background=2))
+    b := ui.Button("x", class_name="danger", radius=3, text_color=5, style=ui.Style(padding=9))
+    st := b.look(t)
+    test.assert_eq(st.background, 2)          // the class over the kind
+    test.assert_eq(st.color, 5)               // its own field over both
+    test.assert_eq(st.radius, 3)
+    test.assert_eq(st.padding, 9)             // its style over everything
+    plain := ui.Button("y")
+    test.assert_eq(plain.look(t).radius, 6)   // no class, no fields: the kind's
+    test.assert_eq(plain.look(t).background, 1)
+    // More classes: each one's over the one before.
+    t.set_style("button.big", ui.Style(padding=12, background=3))
+    two := ui.Button("z", class_name="danger big")
+    test.assert_eq(two.look(t).background, 3)
+    test.assert_eq(two.look(t).padding, 12)
+    t.set_style("button.big", null)
+    test.assert_true(t.style("button.big") == null)
+    app.close()
+}
+
+// The theme's button style colours every Button; one's own style wins.
+define test_button_drawn_from_styles() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("button", ui.Style(background=window.hex("#228833")))
+    a := ui.Button("Themed")
+    b := ui.Button("Own", style=ui.Style(background=window.hex("#aa2222")))
+    app.root = ui.Column([a, b])
+    app.layout()
+    app.draw()
+    test.assert_eq(at(app, a), rgb("#228833"))
+    test.assert_eq(at(app, b), rgb("#aa2222"))
+    app.close()
+}
+
+// Hover and pressed colours from the style; unset, the button's own shade.
+define test_button_states() -> void {
+    if not window.available() { return }
+    app := new_app()
+    red := window.hex("#aa2222")
+    b := ui.Button("Go", style=ui.Style(background=red, hover=ui.Style(background=window.hex("#3366cc"))))
+    plain := ui.Button("Plain", color=red)
+    app.root = ui.Column([b, plain])
+    app.layout()
+    b.hovered = true
+    plain.hovered = true
+    app.draw()
+    test.assert_eq(at(app, b), rgb("#3366cc"))
+    test.assert_eq(at(app, plain), ui.mix(red, window.white(), 15) % 16777216)   // (the derived shade)
+    b.pressed = true
+    app.draw()
+    test.assert_eq(at(app, b), rgb("#3366cc"))                                     // no pressed colour: hover's
+    b.style.pressed = ui.Style(background=window.hex("#112233"))
+    app.draw()
+    test.assert_eq(at(app, b), rgb("#112233"))
+    b.pressed = false
+    b.hovered = false
+    b.enabled = false
+    b.style.disabled = ui.Style(background=window.hex("#777777"))
+    app.draw()
+    test.assert_eq(at(app, b), rgb("#777777"))
+    app.close()
+}
+
+// Sizes from the style: padding and font_size change what a Button asks for.
+define test_button_sizes() -> void {
+    if not window.available() { return }
+    app := new_app()
+    a := ui.Button("Same")
+    b := ui.Button("Same", style=ui.Style(padding=20))
+    app.root = ui.Column([a, b])
+    app.layout()
+    test.assert_eq(b.min_h, app.theme.line() + 40)
+    test.assert_true(b.min_w != a.min_w)
+    app.theme.set_style("button", ui.Style(padding=20))
+    app.layout()
+    test.assert_eq(a.min_h, b.min_h)
+    app.close()
+}
+
+// A Label's background and text colour from its class.
+define test_label_class() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("label.badge", ui.Style(background=window.hex("#226644"), padding=4, radius=0))
+    l := ui.styled(ui.Label("NEW"), class_name="badge")
+    app.root = ui.Column([l])
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(l.x + 1, l.y + 1), rgb("#226644"))
+    test.assert_eq(l.min_h, app.theme.line() + 8)
+    app.close()
+}
+
+// A TextInput: its inside and border from "text_input"; border 1 unless set.
+define test_text_input_style() -> void {
+    if not window.available() { return }
+    app := new_app()
+    edge := window.hex("#cc8800")
+    app.theme.set_style("text_input", ui.Style(background=window.hex("#102030"), border_color=edge))
+    f := ui.TextInput()
+    g := ui.TextInput(style=ui.Style(border=0, background=window.hex("#102030")))
+    app.root = ui.Column([f, g])
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(f.x + 6, f.y + f.height / 2), rgb("#102030"))
+    test.assert_eq(app.win.pixel(f.x, f.y + f.height / 2), edge % 16777216)
+    test.assert_eq(app.win.pixel(g.x, g.y + g.height / 2), rgb("#102030"))   // no border
+    app.close()
+}
+
+// Checkbox, slider, progress bar: their `accent`.
+define test_accents() -> void {
+    if not window.available() { return }
+    app := new_app()
+    green := window.hex("#22aa44")
+    c := ui.Checkbox("On", checked=true, style=ui.Style(accent=green))
+    p := ui.ProgressBar(value=100, style=ui.Style(accent=green))
+    app.root = ui.Column([c, p])
+    app.layout()
+    app.draw()
+    s := app.theme.line()
+    test.assert_eq(app.win.pixel(c.x + s / 2, c.y + c.height / 2), green % 16777216)
+    test.assert_eq(app.win.pixel(p.x + p.width / 2, p.y + p.height / 2), green % 16777216)
+    app.close()
+}
+
+// The title bar's close button: its hover colour from "title_bar.close".
+define test_title_bar_close_style() -> void {
+    if not window.available() { return }
+    app := ui.App("Styled", 500, 300, headless=true, title_bar=true)
+    app.root = ui.Column([ui.Label("body")])
+    app.theme.set_style("title_bar", ui.Style(background=window.hex("#203040")))
+    app.theme.set_style("title_bar.close", ui.Style(hover=ui.Style(background=window.hex("#445566"))))
+    app.layout()
+    bar := app.title_bar
+    bar.hovered = true
+    app.win._mx = 500 - 10                  // (the mouse over the close button)
+    app.win._my = 5
+    app.draw()
+    test.assert_eq(app.win.pixel(200, 3), rgb("#203040"))
+    test.assert_eq(app.win.pixel(500 - 3, 3), rgb("#445566"))
+    app.close()
+}

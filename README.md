@@ -196,7 +196,41 @@ routes one event — for your own loop or headless tests. Themes:
 `ui.dark()` (default), `ui.light()`, or your own `ui.Theme`.
 
 Your own widgets: subclass `ui.Widget` and override `measure`, `draw`,
-`handle` (and `children` for containers).
+`handle` (and `children` for containers); they can take styles too (see Styles).
+
+## Styles
+
+A `ui.Style` says how a widget looks: `background`, `color` (its text),
+`accent` (what's lit on it: a checkbox's tick, a slider's fill, a
+progress bar, a focused field's border), `border`, `border_color`,
+`radius`, `padding`, `font_size`, `weight` — and its colours while it's
+`hover`ed, `pressed`, `focused` or `disabled` (each one a Style). Every
+field is unset by default: unset, it's the widget's own look, as before.
+
+```quirk
+save := ui.Button("Save", style=ui.Style(background=green, radius=6, padding=8,
+                                         hover=ui.Style(background=light_green),
+                                         pressed=ui.Style(background=dark_green)))
+```
+
+For every widget of a kind, set it on the theme; a class picks some of them:
+
+```quirk
+app.theme.set_style("button", ui.Style(radius=6))
+app.theme.set_style("button.danger", ui.Style(background=red, hover=ui.Style(background=dark_red)))
+delete := ui.Button("Delete", class_name="danger")
+ui.styled(ui.Label("NEW"), class_name="badge")      // inline, for any widget
+```
+
+Kinds: `label`, `button`, `checkbox`, `radio`, `slider`, `progress`,
+`text_input`, `title_bar`, `title_bar.button` (minimize, maximize),
+`title_bar.close`. A widget's look is merged from, each over the one
+before: the theme's kind, its classes (`class_name`, spaces between
+more), its own fields (`color=`, `radius=`... — 0 there is unset), its
+`style`. A state's colours replace the widget's while it's in it;
+unset, the widget's own shade (a hovered button a little lighter).
+Your own widgets: `st := ui.style_for(self, "my_widget", t)`, then
+`st.state(self.enabled, self.hovered, self.pressed, self.focused)`.
 
 ## Accessibility
 

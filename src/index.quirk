@@ -55,6 +55,10 @@ Tooltips: `w.tooltip = "..."`, or inline `ui.tooltip(widget, "...")`.
 
 Themes: `ui.dark()` (default) and `ui.light()`, or your own `ui.Theme`;
 `theme.font = window.load_font("DejaVuSans.ttf", 15)` for TrueType text.
+Styles: `ui.Button("Save", style=ui.Style(background=, radius=6, hover=ui.Style(background=)))`;
+  every widget of a kind: `theme.set_style("button", ui.Style(...))`, a class
+  of them: `theme.set_style("button.danger", ...)` + `class_name="danger"`;
+  `ui.styled(widget, style, class_name)` inline.
 Custom drawing: `ui.Canvas(on_draw=fn(win, x, y, w, h) => ...)`.
 Animation: `app.animate(ms, fn(t) => ..., ease="out")`, `ui.lerp`, `ui.ease`.
 Icons in lists / tables: `ui.ListItem("name", icon="file.png")`.
@@ -81,6 +85,8 @@ app.run()
 from .util use { mix }
 from .theme use { Theme, dark, light }
 from .widget use { Widget, tooltip }
+from .style use { Style }
+from .look use { style_for, styled }
 from .layout use { Column, Row, Panel, Spacer }
 from .controls use { Label, Button, Checkbox, Slider, RadioGroup, ProgressBar }
 from .text_edit use { TextEdit }

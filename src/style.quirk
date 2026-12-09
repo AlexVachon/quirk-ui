@@ -1,0 +1,96 @@
+// ui: Style — how a widget looks, and how it looks hovered, pressed, focused, disabled
+
+from typing.primitives.string use { String }
+
+---
+How a widget looks. Every field is unset by default (-1; "" for
+`weight`): an unset field is the theme's, or the widget's own look.
+  `background`   — its box's fill (a button's colour, a field's inside)
+  `color`        — its text (and drawn icons)
+  `accent`       — what's lit on it: a checkbox's tick, a slider's fill,
+                   a progress bar's bar, a text field's border when focused
+  `border`       — its border's width in pixels (0: none)
+  `border_color`, `radius` (its corners), `padding` (around its content)
+  `font_size`    — its text's size (needs Theme.use_family / use_inter)
+  `weight`       — "medium", "semibold", "bold" (see Theme.set_weight)
+  `hover`, `pressed`, `focused`, `disabled` — a Style for that state:
+                   its colours (`background`, `color`, `accent`,
+                   `border_color`) replace the widget's own while it's in
+                   it. Unset there: the widget's own shade (a hovered
+                   button a little lighter).
+`ui.Button("Delete", style=ui.Style(background=red, radius=6, hover=ui.Style(background=dark_red)))`;
+for every widget of a kind, `theme.set_style("button", ...)` (see Theme.set_style).
+---
+struct Style {
+    background: Int
+    color: Int
+    accent: Int
+    border: Int
+    border_color: Int
+    radius: Int
+    padding: Int
+    font_size: Int
+    weight: String
+    hover: Style
+    pressed: Style
+    focused: Style
+    disabled: Style
+
+    define __init(self, background: Int = -1, color: Int = -1, accent: Int = -1, border: Int = -1, border_color: Int = -1,
+                  radius: Int = -1, padding: Int = -1, font_size: Int = -1, weight: String = "",
+                  hover: Style = null, pressed: Style = null, focused: Style = null, disabled: Style = null) -> void {
+        self.background = background
+        self.color = color
+        self.accent = accent
+        self.border = border
+        self.border_color = border_color
+        self.radius = radius
+        self.padding = padding
+        self.font_size = font_size
+        self.weight = weight
+        self.hover = hover
+        self.pressed = pressed
+        self.focused = focused
+        self.disabled = disabled
+    }
+
+    --- This style over `base`: its own fields where they're set, else base's (each state's too). ---
+    define over(self, base: Style) -> Style {
+        if base == null { return self }
+        out := Style(_set_or(self.background, base.background), _set_or(self.color, base.color), _set_or(self.accent, base.accent),
+                     _set_or(self.border, base.border), _set_or(self.border_color, base.border_color),
+                     _set_or(self.radius, base.radius), _set_or(self.padding, base.padding),
+                     _set_or(self.font_size, base.font_size), self.weight != "" ? self.weight : base.weight)
+        out.hover = _over(self.hover, base.hover)
+        out.pressed = _over(self.pressed, base.pressed)
+        out.focused = _over(self.focused, base.focused)
+        out.disabled = _over(self.disabled, base.disabled)
+        return out
+    }
+
+    ---
+    The colours of the state a widget is in: its `focused`, then `hover`,
+    `pressed` and `disabled` over it (each wins over the one before). A
+    Style with nothing set when it's in none of them.
+    ---
+    define state(self, enabled: Bool, hovered: Bool, pressed: Bool, focused: Bool) -> Style {
+        out: Style = null
+        if focused { out = _over(self.focused, out) }
+        if hovered { out = _over(self.hover, out) }
+        if pressed { out = _over(self.pressed, out) }
+        if not enabled { out = _over(self.disabled, out) }
+        if out == null { return Style() }
+        return out
+    }
+}
+
+--- `v` if it's set (not -1), else `fallback`. ---
+define _set_or(v: Int, fallback: Int) -> Int {
+    return v != -1 ? v : fallback
+}
+
+// `top` over `base`, either one null.
+define _over(top: Style, base: Style) -> Style {
+    if top == null { return base }
+    return top.over(base)
+}

@@ -6,6 +6,8 @@ use window
 from .util use { mix, _bar_bottom, _clamp, _max }
 from .theme use { Theme }
 from .widget use { Widget, _clip_pop, _clip_push }
+from .style use { Style, _set_or }
+from .look use { style_for }
 
 ---
 The title bar of an `App(title_bar=true)`: the window's title, an optional
@@ -14,7 +16,11 @@ widget on its left (`content`: a `MenuBar`, say), one on its right
 (restore) / close buttons on its right. Drawn by the program in its theme
 instead of the system's; dragging it moves the window (with the system's
 snapping), a double-click maximizes, and the window's edges still resize
-it. `app.title_bar` is it.
+it. `app.title_bar` is it. Its styles: "title_bar" (`background`,
+`color` its title and glyphs, `border_color` its bottom line),
+"title_bar.button" (minimize, maximize: their `hover` / `pressed`
+`background` and `color`) and "title_bar.close" (the close button's —
+red when hovered unless set).
 ---
 struct TitleBar : Widget {
     win: window.Window
@@ -119,10 +125,11 @@ struct TitleBar : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        bg := mix(t.background, t.surface, 60)
-        ink := self.active ? t.text : t.muted
+        st := style_for(self, "title_bar", t)
+        bg := _set_or(st.background, mix(t.background, t.surface, 60))
+        ink := self.active ? _set_or(st.color, t.text) : t.muted
         win.rect(self.x, self.y, self.width, self.height, bg)
-        win.rect(self.x, self.y + self.height - 1, self.width, 1, t.border)
+        win.rect(self.x, self.y + self.height - 1, self.width, 1, _set_or(st.border_color, t.border))
         if self.content != null { self.content.draw(win, t) }
         if self.trailing != null { self.trailing.draw(win, t) }
         // The title, centred in the window; past the content if they'd meet.
@@ -143,15 +150,22 @@ struct TitleBar : Widget {
             m := win.mouse()
             hover = self.button_at(m.0, m.1)
         }
+        buttons := t.style("title_bar.button")
+        if buttons == null { buttons = Style() }
+        close := t.style("title_bar.close")
+        if close == null { close = Style() }
         i := 0
         while i < 3 {
             bx := self.x + self.width - (3 - i) * self.button_w
-            glyph := ink
+            part := i == 2 ? close : buttons
+            now := part.state(true, hover == i, hover == i and self._press == i, false)
+            glyph := _set_or(part.color, ink)
             if hover == i {
                 lit := i == 2 ? window.hex("#c42b1c") : mix(bg, t.text, 12)
                 if self._press == i { lit = i == 2 ? window.hex("#b22a1b") : mix(bg, t.text, 20) }
-                win.rect(bx, self.y, self.button_w, self.height - 1, lit)
+                win.rect(bx, self.y, self.button_w, self.height - 1, _set_or(now.background, lit))
                 if i == 2 { glyph = window.white() }
+                glyph = _set_or(now.color, glyph)
             }
             cx := bx + self.button_w / 2
             cy := self.y + self.height / 2

@@ -4,6 +4,7 @@ from typing.primitives.string use { String }
 from typing.collections.list use { List }
 use window
 from .util use { _max }
+from .style use { Style }
 
 ---
 Colours and sizes every widget draws with. Make your own by changing a
@@ -16,6 +17,8 @@ copy of `ui.dark()` / `ui.light()`.
             `theme.font = window.load_font("DejaVuSans.ttf", 15)`, or
             `theme.use_inter(13)`: Inter, built into Quirk, with a real
             semibold (use_family for fonts of your own)
+  `styles` — how each kind of widget looks (set_style): "button",
+            "button.danger" for a Button with `class_name="danger"`...
 ---
 struct Theme {
     background: Int
@@ -34,6 +37,7 @@ struct Theme {
     _size: Int               // the size `font` was loaded at (0: not known)
     _sized: Map              // "size|weight" → a Font at another size (font_at)
     _loaded: Map             // "file|size" → a Font the theme loaded (once each; freed by free_fonts)
+    styles: Map              // a kind of widget ("button", "button.danger") → its Style (set_style)
 
     define __init(self, background: Int, surface: Int, text: Int, muted: Int, accent: Int, accent_text: Int, input: Int, border: Int, focus: Int, scale: Int = 1) -> void {
         self.background = background
@@ -52,6 +56,31 @@ struct Theme {
         self._size = 0
         self._sized = {}
         self._loaded = {}
+        self.styles = {}
+    }
+
+    ---
+    How every widget of a kind looks: `name` is its kind — "label",
+    "button", "checkbox", "radio", "slider", "progress", "text_input",
+    "title_bar", "title_bar.button" (minimize, maximize), "title_bar.close"
+    — or a kind and a class, "button.danger": the Buttons whose
+    `class_name` is "danger" (that over the kind's). A widget's own
+    fields (`radius=`, `color=`...) and its `style` win over these.
+    `theme.set_style("button", ui.Style(radius=6, hover=ui.Style(background=blue)))`;
+    null takes it away.
+    ---
+    define set_style(self, name: String, style: Style) -> void {
+        if style == null {
+            if self.styles.has(name) { self.styles.remove(name) }
+            return
+        }
+        self.styles[name] = style
+    }
+
+    --- The Style set for `name` (set_style), or null. ---
+    define style(self, name: String) -> Style {
+        if self.styles.has(name) { return self.styles[name] }
+        return null
     }
 
     // The font file (or built-in name) at `size`: loaded once (use_inter's
