@@ -10,7 +10,7 @@ from .widget use { Widget }
 from .controls use { Button }
 from .text_input use { TextInput }
 from .list_view use { ListView }
-from .app use { _close_popups }
+from .app_parts use { _close_popups }
 from .style use { Style, _set_or }
 from .look use { style_for, part_for }
 

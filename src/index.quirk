@@ -98,7 +98,9 @@ from .align use { Align, Center }
 from .sizing use { Pad, Sized }
 from .stack use { Stack }
 from .wrap use { Wrap }
-from .controls use { Label, Button, Checkbox, Slider, RadioGroup, ProgressBar }
+from .controls use { Label, Button }
+from .toggles use { Checkbox, RadioGroup }
+from .meters use { Slider, ProgressBar }
 from .text_edit use { TextEdit }
 from .text_input use { TextInput }
 from .text_area use { TextArea }
@@ -114,12 +116,14 @@ from .table use { Table }
 from .scroll_view use { ScrollView }
 from .dropdown use { Dropdown }
 from .tabs use { Tabs }
-from .menus use { MenuItem, Menu, MenuBar }
+from .menus use { MenuItem, Menu }
+from .menu_bar use { MenuBar }
 from .file_dialog use { FileDialog }
 from .palette use { PaletteItem, Palette }
 from .preview use { preview_event, preview_line }
 from .canvas use { Canvas }
 from .animation use { lerp, ease, Animation }
-from .app use { Timer, App }
+from .app_parts use { Timer }
+from .app use { App }
 from .title_bar use { TitleBar }
 from .access use { AccessNode, AccessEvent, _a11y_focus_item }

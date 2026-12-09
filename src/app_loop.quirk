@@ -1,0 +1,73 @@
+// ui: App's loop — one frame (step), run until the window closes, waiting for events or timers in between
+
+use window
+from .app use { App }
+
+define _app_step(self: App, force: Bool = true) -> Bool {
+    events := self._pending
+    self._pending = []
+    for e in self.win.events() { events.append(e) }
+    if self._pv_dir != "" {
+        for pe in self._preview_events() {
+            ev: window.Event = pe
+            self.win._track(ev)
+            events.append(ev)
+        }
+    }
+    for ev in events {
+        e: window.Event = ev
+        if not self.win.is_open() { return false }
+        self.dispatch(e)
+        self._dirty = true
+    }
+    if not self.win.is_open() { return false }
+    self._run_timers()
+    if not self.win.is_open() { return false }
+    if self._anims.length() > 0 { self._dirty = true }
+    self._run_animations()
+    if self.on_frame != null {
+        self.on_frame()
+        self._dirty = true                      // (it may have changed anything)
+    }
+    if not self.win.is_open() { return false }
+    self._drew = false
+    if not force and not self._dirty { return true }
+    self.layout()
+    self.draw()
+    self.win.present()
+    if self._pv_dir != "" { self._preview_frame() }
+    self._a11y_sync()
+    self._a11y_check()
+    self._dirty = false
+    self._drew = true
+    return true
+}
+
+define _app_run(self: App, fps: Int = 60) -> void {
+    budget := 1000 / fps
+    while self.is_open() {
+        start := window.ticks()
+        if not self.step(false) { break }
+        if not self.is_open() { break }
+        if self._drew {
+            left := budget - (window.ticks() - start)
+            if left > 0 { window.sleep(left) }       // (events that arrive meanwhile: one frame)
+            continue
+        }
+        wake := self._next_wake()
+        if wake == 0 {
+            if self._wake_draws { self._dirty = true }
+            continue
+        }
+        // (Previewed: the view's events come from a file — look every 30 ms.)
+        looked := self._pv_dir != "" and (wake < 0 or wake > 30)
+        if looked { wake = 30 }
+        e := self.win.wait_event(wake < 0 ? 250 : wake)
+        if e != null {
+            self._pending.append(e)
+        } elif wake > 0 and self._wake_draws and not looked {
+            self._dirty = true                       // a frame that's due (blink, tooltip)
+        }
+    }
+    self._done()                                     // (its window closed: what it loaded freed)
+}

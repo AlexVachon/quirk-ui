@@ -1,0 +1,67 @@
+// ui: App and the keys it handles itself — menu shortcuts, Alt+letter, Tab between widgets
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .widget use { Widget, _focused_in }
+from .menus use { Menu, MenuItem }
+from .menu_bar use { MenuBar, _all_menu_bars }
+from .app_parts use { _focus_chain }
+from .app use { App }
+
+define _app_shortcut_menus(self: App, w: Widget, out: List) -> void {
+    if not w.visible or not w.enabled { return }
+    if w.context_menu != null and _focused_in(w) != null { out.append(w.context_menu) }
+    for c in w.children() {
+        cw: Widget = c
+        self._shortcut_menus(cw, out)
+    }
+}
+
+define _app_open_menu_key(self: App, key: String) -> Bool {
+    for b in _all_menu_bars(self._tree()) {
+        bar: MenuBar = b
+        if bar.open_key(key) { return true }
+    }
+    return false
+}
+
+define _app_run_shortcut(self: App, e: window.Event) -> Bool {
+    menus := []
+    self._shortcut_menus(self._tree(), menus)
+    for b in _all_menu_bars(self._tree()) {
+        bar: MenuBar = b
+        for m in bar.menus { menus.append(m) }
+    }
+    for mm in menus {
+        menu: Menu = mm
+        for it in menu.items {
+            item: MenuItem = it
+            if item.enabled and not item.is_separator() and item.matches(e) {
+                if item.on_click != null { item.on_click() }
+                return true
+            }
+        }
+    }
+    return false
+}
+
+define _app_cycle_focus(self: App, backwards: Bool) -> void {
+    chain := []
+    _focus_chain(self._tree(), chain)
+    if chain.length() == 0 { return }
+    idx := -1
+    i := 0
+    for c in chain {
+        if c.focused { idx = i }
+        i = i + 1
+    }
+    next := 0
+    if backwards {
+        next = chain.length() - 1
+        if idx > 0 { next = idx - 1 }
+    } elif idx >= 0 {
+        next = (idx + 1) % chain.length()
+    }
+    self.focus_on(chain[next])
+}

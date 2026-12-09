@@ -1,0 +1,61 @@
+// ui: App previewed (QUIRK_UI_PREVIEW) — frames to a folder an IDE shows, its events back
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use fs
+from .preview use { preview_event }
+from .app use { App }
+
+define _app_preview_start(self: App) -> void {
+    d := self._pv_dir
+    try {
+        ev := fs.join(d, "events")
+        if fs.is_file(ev) { self._pv_off = fs.read_text(ev).length() }      // (a restart: not the old ones)
+        n := fs.join(d, "frame.n")
+        if fs.is_file(n) { self._pv_n = Int(fs.read_text(n).trim()) }
+    } catch (Exception) {
+        self._pv_off = 0
+    }
+}
+
+define _app_preview_frame(self: App) -> void {
+    d := self._pv_dir
+    try {
+        tmp := fs.join(d, "frame.tmp.bmp")
+        self.win.screenshot(tmp)
+        fs.rename(tmp, fs.join(d, "frame.bmp"))
+        self._pv_n = self._pv_n + 1
+        fs.write_text(fs.join(d, "frame.n"), String(self._pv_n))
+    } catch (Exception) {
+        self._pv_n = self._pv_n          // (the view may be reading it: the next frame)
+    }
+}
+
+define _app_preview_events(self: App) -> List {
+    out := []
+    // The view made the folder and removes it when it stops: then this
+    // app goes too (it may outlive a watcher that was killed).
+    if not fs.is_dir(self._pv_dir) {
+        self.close()
+        return out
+    }
+    p := fs.join(self._pv_dir, "events")
+    if not fs.is_file(p) { return out }
+    text := ""
+    try { text = fs.read_text(p) } catch (e: Exception) { return out }
+    if text.length() <= self._pv_off { return out }
+    chunk := text.substring(self._pv_off, text.length())
+    end := -1
+    at := chunk.find("\n")
+    while at >= 0 {
+        end = at
+        at = chunk.find("\n", at + 1)
+    }
+    if end < 0 { return out }                       // (a line still being written)
+    self._pv_off = self._pv_off + end + 1
+    for l in chunk.substring(0, end).split("\n") {
+        e := preview_event(String(l))
+        if e != null { out.append(e) }
+    }
+    return out
+}

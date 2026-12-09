@@ -1,0 +1,105 @@
+// ui: TreeView and the keys and mouse — moving, opening, selecting, dragging, a row's actions
+
+from typing.collections.list use { List }
+use window
+from .util use { _clamp, _max, _min }
+from .tree_edit use { _row_edit_handle }
+from .tree_scroll use { _tree_bar_press, _tree_bar_drag }
+from .tree_view use { TreeView, TreeNode }
+
+define _tree_handle(self: TreeView, e: window.Event) -> Bool {
+    if not self.enabled { return false }
+    if self._edit != null and _row_edit_handle(self, e) { return true }
+    // The scrollbar held: it has the mouse until let go (no row is clicked).
+    if self._bar_grab >= 0 {
+        if e.kind == "mouse_move" { _tree_bar_drag(self, e.y) }
+        if e.kind == "mouse_up" { self._bar_grab = -1 }
+        if e.kind == "mouse_move" or e.kind == "mouse_up" { return true }
+    }
+    if e.kind == "mouse_down" and e.button == 1 and _tree_bar_press(self, e.x, e.y) {
+        self._press = null                               // (a drag of the bar isn't a row's)
+        return true
+    }
+    if e.kind == "mouse_down" and e.button == 1 { self._press = self.node_at(e.x, e.y) }
+    vis := self.visible_nodes()
+    // A right-click selects its row for the context menu — quietly: no
+    // toggle, no on_select (it isn't a pick: a file isn't opened).
+    if e.kind == "mouse_down" and e.button == 3 {
+        n := self.node_at(e.x, e.y)
+        if n != null { self.selected = n }
+        return true
+    }
+    if e.kind == "mouse_down" and e.button == 1 {
+        act := self._action_at(e.x, e.y)
+        if act != null {
+            go: Callable = act[5]
+            go()
+            return true
+        }
+        row := (e.y - self.y - self._pad()) / self._row_h()
+        i := self._top + row
+        if row >= 0 and i < vis.length() {
+            n: TreeNode = vis[i]
+            arrow_x := self.x + 6 + n.depth() * self._ind
+            if self.flat {
+                if e.clicks <= 1 { self.toggle(n) }            // a click opens / closes a parent (not again on a double-click)
+            } elif e.clicks >= 2 or (e.x >= arrow_x - 2 and e.x < arrow_x + 14) {
+                self.toggle(n)
+            }
+            self.select(n)
+            if e.clicks >= 2 and self.on_double_click != null { self.on_double_click(n) }
+        }
+        return true
+    }
+    if e.kind == "mouse_up" { return true }
+    if e.kind == "wheel" {
+        most := _max(0, vis.length() - self._shown())
+        self._top = _clamp(self._top - e.dy, 0, most)
+        return true
+    }
+    if e.kind != "key_down" or vis.length() == 0 { return false }
+    k := e.key
+    cur := self._index_of(vis, self.selected)
+    if k == "down" {
+        self.select(vis[_min(vis.length() - 1, cur + 1)])
+    } elif k == "up" {
+        self.select(vis[_max(0, cur - 1)])
+    } elif k == "home" {
+        self.select(vis[0])
+    } elif k == "end" {
+        self.select(vis[vis.length() - 1])
+    } elif self.selected == null {
+        return false
+    } elif k == "right" {
+        n := self.selected
+        if n.children.length() > 0 and not n.expanded {
+            self._open(n)
+        } elif n.children.length() > 0 {
+            self.select(n.children[0])
+        }
+    } elif k == "left" {
+        n := self.selected
+        if n.expanded {
+            n.expanded = false
+        } elif n.parent != null {
+            self.select(n.parent)
+        }
+    } elif k == "return" or k == "keypad_enter" or k == "space" {
+        self.toggle(self.selected)
+    } else {
+        return false
+    }
+    return true
+}
+
+define _tree_action_at(self: TreeView, px: Int, py: Int) -> List {
+    for x in self._act_boxes {
+        b: List = x
+        bx: Int = b[0]
+        by: Int = b[1]
+        bw: Int = b[2]
+        bh: Int = b[3]
+        if px >= bx and px < bx + bw and py >= by and py < by + bh { return b }
+    }
+    return null
+}

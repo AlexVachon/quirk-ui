@@ -1,0 +1,153 @@
+// ui: what App is made of — hit testing, focus order, popups closed, Timer, the title bar frame
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _max, _popups }
+from .theme use { Theme }
+from .widget use { Widget }
+from .title_bar use { TitleBar }
+
+// Visible, enabled, focusable widgets in tree order (Tab order).
+define _focus_chain(w: Widget, out: List) -> void {
+    if not w.visible { return }
+    if w.focusable and w.enabled { out.append(w) }
+    for c in w.children() { _focus_chain(c, out) }
+}
+
+// The deepest visible widget at (px, py) that takes clicks (focusable,
+// or `takes_clicks`), or null.
+define _hit(w: Widget, px: Int, py: Int) -> Widget {
+    if not w.visible or not w.contains(px, py) { return null }
+    kids := w.children()
+    i := kids.length() - 1
+    while i >= 0 {
+        found := _hit(kids[i], px, py)
+        if found != null { return found }
+        i = i - 1
+    }
+    if w.focusable or w.takes_clicks { return w }
+    return null
+}
+
+// Every visible widget containing (px, py), outermost first.
+define _path(w: Widget, px: Int, py: Int, out: List) -> void {
+    if not w.visible or not w.contains(px, py) { return }
+    out.append(w)
+    kids := w.children()
+    i := kids.length() - 1
+    while i >= 0 {
+        before := out.length()
+        _path(kids[i], px, py, out)
+        if out.length() > before { return }
+        i = i - 1
+    }
+}
+
+// The deepest widget at (px, py) with a tooltip, or null.
+define _tip_at(w: Widget, px: Int, py: Int) -> Widget {
+    path := []
+    _path(w, px, py, path)
+    i := path.length() - 1
+    while i >= 0 {
+        c: Widget = path[i]
+        if c.tooltip_at(px, py).length() > 0 { return c }
+        i = i - 1
+    }
+    return null
+}
+
+define _close_popups() -> void {
+    while _popups.length() > 0 {
+        o: Widget = _popups[_popups.length() - 1]
+        o.close_popup()
+        if _popups.length() > 0 {
+            top: Widget = _popups[_popups.length() - 1]
+            if top == o { _popups.pop() }
+        }
+    }
+}
+
+define _list_has(items: List, x: Any) -> Bool {
+    for it in items {
+        if it == x { return true }
+    }
+    return false
+}
+
+define _clear_hover(w: Widget) -> void {
+    w.hovered = false
+    for c in w.children() { _clear_hover(c) }
+}
+
+---
+A timer from `app.every(ms, fn)` / `app.after(ms, fn)`: `fn()` runs on
+the App's loop, between frames. It doesn't draw a frame by itself: call
+`app.redraw()` in it when it changed something. `cancel()` stops it.
+---
+struct Timer {
+    interval: Int            // ms between runs (0: once)
+    action: Callable
+    due: Int                 // when it runs next (window.ticks())
+    active: Bool
+
+    define __init(self, interval: Int, action: Callable, due: Int) -> void {
+        self.interval = interval
+        self.action = action
+        self.due = due
+        self.active = true
+    }
+
+    --- Don't run it again. ---
+    define cancel(self) -> void {
+        self.active = false
+    }
+}
+
+// What an App with a title bar lays out: the bar on top, `body` (the
+// App's root) in the rest.
+struct _Frame : Widget {
+    bar: TitleBar
+    body: Widget
+
+    define __init(self, bar: TitleBar) -> void {
+        super().__init()
+        self.bar = bar
+        self.body = null
+    }
+
+    define children(self) -> List {
+        if self.body == null { return [self.bar] }
+        return [self.body, self.bar]
+    }
+
+    define access_role(self) -> String {
+        return "group"
+    }
+
+    define measure(self, t: Theme) -> void {
+        self.bar.measure(t)
+        self.min_w = self.bar.min_w
+        self.min_h = self.bar.min_h
+        if self.body != null {
+            self.body.measure(t)
+            self.min_w = _max(self.min_w, self.body.min_w)
+            self.min_h = self.min_h + self.body.min_h
+        }
+    }
+
+    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        bh := self.bar.min_h
+        self.bar.place(x, y, width, bh)
+        if self.body != null { self.body.place(x, y + bh, width, _max(0, height - bh)) }
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        if self.body != null { self.body.draw(win, t) }
+        self.bar.draw(win, t)
+    }
+}

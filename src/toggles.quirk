@@ -1,0 +1,237 @@
+// ui: Checkbox and RadioGroup — a choice turned on or off, one of several
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _clamp, _max }
+from .theme use { Theme }
+from .widget use { Widget, _focus_ring, _ink }
+from .access use { AccessNode }
+from .style use { Style, _set_or }
+from .look use { style_for }
+
+---
+A box that's ticked or not, with a label. `on_change(checked)` runs when
+the user toggles it. Its style ("checkbox"): `background` the box,
+`border_color` its edge, `accent` the tick, `color` the label.
+---
+struct Checkbox : Widget {
+    text: String
+    checked: Bool
+    on_change: Callable
+    define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
+        if (action != "toggle" and action != "invoke") or not self.enabled { return false }
+        self.toggle()
+        return true
+    }
+
+    define access_role(self) -> String {
+        return "checkbox"
+    }
+
+    define _a11y_name(self) -> String {
+        return self.text
+    }
+
+    define _a11y_states(self, out: List) -> void {
+        if self.checked { out.append("checked") }
+    }
+
+
+    define __init(self, text: String, checked: Bool = false, on_change: Callable = null, expand: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
+        super().__init()
+        self.style = style
+        self.class_name = class_name
+        self.expand = expand
+        self.text = text
+        self.checked = checked
+        self.on_change = on_change
+        self.focusable = true
+    }
+
+    --- Flip it, as a click would (runs `on_change`). ---
+    define toggle(self) -> void {
+        if not self.enabled { return }
+        self.checked = not self.checked
+        if self.on_change != null { self.on_change(self.checked) }
+    }
+
+    define measure(self, t: Theme) -> void {
+        self.min_w = t.line() + t.char_w() + t.text_w(self.text)
+        self.min_h = t.line() + 4
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        st := style_for(self, "checkbox", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        s := t.line()
+        bx := self.x
+        by := self.y + (self.height - s) / 2
+        win.rect(bx, by, s, s, _set_or(now.background, _set_or(st.background, t.input)))
+        accent := _set_or(st.accent, t.accent)
+        border := _set_or(st.border_color, t.border)
+        if self.hovered { border = accent }
+        win.rect(bx, by, s, s, _set_or(now.border_color, border), fill=false)
+        if self.checked {
+            m := _max(2, s / 4)
+            win.rect(bx + m, by + m, s - 2 * m, s - 2 * m, now.accent != -1 ? now.accent : _ink(self, accent, t))
+        }
+        ink := now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
+        win.text(self.text, bx + s + t.char_w(), self.y + (self.height - t.line()) / 2, ink, scale=t.scale, font=t.font)
+        if self.focused { _focus_ring(win, self, t, radius=0) }
+    }
+
+    define handle(self, e: window.Event) -> Bool {
+        if not self.enabled { return false }
+        if e.kind == "mouse_down" and e.button == 1 {
+            self.pressed = true
+            return true
+        }
+        if e.kind == "mouse_up" and e.button == 1 {
+            was := self.pressed
+            self.pressed = false
+            if was and self.contains(e.x, e.y) { self.toggle() }
+            return true
+        }
+        if e.kind == "key_down" and (e.key == "space" or e.key == "return") {
+            self.toggle()
+            return true
+        }
+        return false
+    }
+}
+
+---
+One choice out of `options` (anything with `.str()`), shown as a column
+of round buttons. Click one, or Up / Down (Left / Right) when it has the
+focus. `selected` is the index (-1 = none); `on_change(index, item)` runs
+when it changes. Its style ("radio"): `background` the circles,
+`border_color` their edge, `accent` the chosen one's dot, `color` the text.
+---
+struct RadioGroup : Widget {
+    options: List
+    selected: Int
+    on_change: Callable
+    _row_h: Int
+    define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
+        if action != "select" or node.index < 0 or not self.enabled { return false }
+        self.select(node.index)
+        return true
+    }
+
+    define access_role(self) -> String {
+        return "radiogroup"
+    }
+
+    define access_value(self) -> String {
+        if self.selected < 0 or self.selected >= self.options.length() { return "" }
+        return String(self.options[self.selected])
+    }
+
+    define _a11y_children(self) -> List {
+        out := []
+        n := self.options.length()
+        i := 0
+        while i < n {
+            h := n > 0 ? self.height / n : 0
+            item := AccessNode("radio", String(self.options[i]), "", self.x, self.y + i * h, self.width, h)._item(self, i)
+            if i == self.selected { item.states.append("checked") }
+            out.append(item)
+            i = i + 1
+        }
+        return out
+    }
+
+
+    define __init(self, options: List, selected: Int = 0, on_change: Callable = null, expand: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
+        super().__init()
+        self.style = style
+        self.class_name = class_name
+        self.expand = expand
+        self.options = options
+        self.selected = _clamp(selected, -1, options.length() - 1)
+        self.on_change = on_change
+        self._row_h = 24
+        self.focusable = true
+    }
+
+    --- The chosen option as text ("" when none). ---
+    define text(self) -> String {
+        if self.selected < 0 or self.selected >= self.options.length() { return "" }
+        return self.options[self.selected].str()
+    }
+
+    --- Choose option `i` (clamped); runs `on_change` if it changed. ---
+    define select(self, i: Int) -> void {
+        if self.options.length() == 0 or not self.enabled { return }
+        ni := _clamp(i, 0, self.options.length() - 1)
+        if ni != self.selected {
+            self.selected = ni
+            if self.on_change != null { self.on_change(ni, self.options[ni]) }
+        }
+    }
+
+    define measure(self, t: Theme) -> void {
+        self._row_h = t.line() + 8
+        widest := 0
+        for o in self.options { widest = _max(widest, t.text_w(o.str())) }
+        self.min_w = t.line() + t.char_w() + widest
+        self.min_h = _max(1, self.options.length()) * self._row_h
+    }
+
+    define handle(self, e: window.Event) -> Bool {
+        if not self.enabled { return false }
+        if e.kind == "mouse_down" and e.button == 1 {
+            row := (e.y - self.y) / self._row_h
+            if row >= 0 and row < self.options.length() { self.select(row) }
+            return true
+        }
+        if e.kind == "mouse_up" { return true }
+        if e.kind == "key_down" {
+            if e.key == "down" or e.key == "right" {
+                self.select(self.selected + 1)
+                return true
+            }
+            if e.key == "up" or e.key == "left" {
+                self.select(_max(0, self.selected - 1))
+                return true
+            }
+            if e.key == "home" {
+                self.select(0)
+                return true
+            }
+            if e.key == "end" {
+                self.select(self.options.length() - 1)
+                return true
+            }
+        }
+        return false
+    }
+
+    define draw(self, win: window.Window, t: Theme) -> void {
+        st := style_for(self, "radio", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        accent := _set_or(st.accent, t.accent)
+        fill := _set_or(now.background, _set_or(st.background, t.input))
+        dot := now.accent != -1 ? now.accent : _ink(self, accent, t)
+        ink := now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
+        s := t.line()
+        r := s / 2
+        i := 0
+        while i < self.options.length() {
+            ry := self.y + i * self._row_h
+            cx := self.x + r
+            cy := ry + self._row_h / 2
+            ring := _set_or(st.border_color, t.border)
+            if self.hovered { ring = accent }
+            win.circle(cx, cy, r, fill)
+            win.circle(cx, cy, r, _set_or(now.border_color, ring), fill=false)
+            if i == self.selected { win.circle(cx, cy, _max(2, r / 2), dot) }
+            win.text(self.options[i].str(), self.x + s + t.char_w(), cy - t.line() / 2, ink, scale=t.scale, font=t.font)
+            i = i + 1
+        }
+        if self.focused { _focus_ring(win, self, t, radius=0) }
+    }
+}

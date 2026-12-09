@@ -3,162 +3,22 @@
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
 use window
-use fs
 use sys
-from .util use { mix, _a11y_counter, _clamp, _clips, _max, _popups, _relayout }
+from .util use { _max, _relayout }
 from .theme use { dark, Theme }
-from .style use { Style, _set_or }
-from .widget use { Widget, _focused_in }
+from .widget use { Widget }
 from .layout use { Column }
-from .menus use { Menu, MenuBar, MenuItem, _all_menu_bars }
-from .preview use { preview_event }
 from .animation use { Animation, ease }
 from .title_bar use { TitleBar }
-from .access use { AccessEvent, AccessNode, _a11y_focus_item }
-
-// Visible, enabled, focusable widgets in tree order (Tab order).
-define _focus_chain(w: Widget, out: List) -> void {
-    if not w.visible { return }
-    if w.focusable and w.enabled { out.append(w) }
-    for c in w.children() { _focus_chain(c, out) }
-}
-
-// The deepest visible widget at (px, py) that takes clicks (focusable,
-// or `takes_clicks`), or null.
-define _hit(w: Widget, px: Int, py: Int) -> Widget {
-    if not w.visible or not w.contains(px, py) { return null }
-    kids := w.children()
-    i := kids.length() - 1
-    while i >= 0 {
-        found := _hit(kids[i], px, py)
-        if found != null { return found }
-        i = i - 1
-    }
-    if w.focusable or w.takes_clicks { return w }
-    return null
-}
-
-// Every visible widget containing (px, py), outermost first.
-define _path(w: Widget, px: Int, py: Int, out: List) -> void {
-    if not w.visible or not w.contains(px, py) { return }
-    out.append(w)
-    kids := w.children()
-    i := kids.length() - 1
-    while i >= 0 {
-        before := out.length()
-        _path(kids[i], px, py, out)
-        if out.length() > before { return }
-        i = i - 1
-    }
-}
-
-// The deepest widget at (px, py) with a tooltip, or null.
-define _tip_at(w: Widget, px: Int, py: Int) -> Widget {
-    path := []
-    _path(w, px, py, path)
-    i := path.length() - 1
-    while i >= 0 {
-        c: Widget = path[i]
-        if c.tooltip_at(px, py).length() > 0 { return c }
-        i = i - 1
-    }
-    return null
-}
-
-define _close_popups() -> void {
-    while _popups.length() > 0 {
-        o: Widget = _popups[_popups.length() - 1]
-        o.close_popup()
-        if _popups.length() > 0 {
-            top: Widget = _popups[_popups.length() - 1]
-            if top == o { _popups.pop() }
-        }
-    }
-}
-
-define _list_has(items: List, x: Any) -> Bool {
-    for it in items {
-        if it == x { return true }
-    }
-    return false
-}
-
-define _clear_hover(w: Widget) -> void {
-    w.hovered = false
-    for c in w.children() { _clear_hover(c) }
-}
-
----
-A timer from `app.every(ms, fn)` / `app.after(ms, fn)`: `fn()` runs on
-the App's loop, between frames. It doesn't draw a frame by itself: call
-`app.redraw()` in it when it changed something. `cancel()` stops it.
----
-struct Timer {
-    interval: Int            // ms between runs (0: once)
-    action: Callable
-    due: Int                 // when it runs next (window.ticks())
-    active: Bool
-
-    define __init(self, interval: Int, action: Callable, due: Int) -> void {
-        self.interval = interval
-        self.action = action
-        self.due = due
-        self.active = true
-    }
-
-    --- Don't run it again. ---
-    define cancel(self) -> void {
-        self.active = false
-    }
-}
-
-// What an App with a title bar lays out: the bar on top, `body` (the
-// App's root) in the rest.
-struct _Frame : Widget {
-    bar: TitleBar
-    body: Widget
-
-    define __init(self, bar: TitleBar) -> void {
-        super().__init()
-        self.bar = bar
-        self.body = null
-    }
-
-    define children(self) -> List {
-        if self.body == null { return [self.bar] }
-        return [self.body, self.bar]
-    }
-
-    define access_role(self) -> String {
-        return "group"
-    }
-
-    define measure(self, t: Theme) -> void {
-        self.bar.measure(t)
-        self.min_w = self.bar.min_w
-        self.min_h = self.bar.min_h
-        if self.body != null {
-            self.body.measure(t)
-            self.min_w = _max(self.min_w, self.body.min_w)
-            self.min_h = self.min_h + self.body.min_h
-        }
-    }
-
-    define place(self, x: Int, y: Int, width: Int, height: Int) -> void {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-        bh := self.bar.min_h
-        self.bar.place(x, y, width, bh)
-        if self.body != null { self.body.place(x, y + bh, width, _max(0, height - bh)) }
-    }
-
-    define draw(self, win: window.Window, t: Theme) -> void {
-        if self.body != null { self.body.draw(win, t) }
-        self.bar.draw(win, t)
-    }
-}
+from .access use { AccessEvent, AccessNode }
+from .app_parts use { Timer, _Frame, _close_popups }
+from .app_access use { _app_accessibility, _app_a11y_number, _app_a11y_flatten, _app_accessibility_with_ids, _app_a11y_sync, _app_a11y_prepare, _app_access_do, _app_a11y_check }
+from .app_events use { _app_route, _app_update_pointer, _app_drop_target }
+from .app_keys use { _app_shortcut_menus, _app_open_menu_key, _app_run_shortcut, _app_cycle_focus }
+from .app_timers use { _app_run_timers, _app_next_wake, _app_run_animations }
+from .app_preview use { _app_preview_start, _app_preview_frame, _app_preview_events }
+from .app_draw use { _app_layout_once, _app_draw, _app_draw_tip, _app_refresh_tip }
+from .app_loop use { _app_step, _app_run }
 
 ---
 A window showing a widget tree. Set `root`, then `run()`.
@@ -321,20 +181,7 @@ struct App {
     print(app.accessibility().dump())
     ---
     define accessibility(self) -> AccessNode {
-        top := AccessNode("window", self.win.title, "", 0, 0, self.win.width(), self.win.height())
-        if self.win.is_open() and self._tree() != null {
-            rn := self._tree().access_node()
-            if rn != null { top.children.append(rn) }
-            for pw in _popups {
-                pop: Widget = pw
-                pn := pop.access_node()
-                if pn != null and not (pop == self._tree()) { top.children.append(pn) }
-            }
-        }
-        if self.focus != null and self.focus.focused {
-            top.states.append("active")
-        }
-        return top
+        return _app_accessibility(self)
     }
 
     ---
@@ -350,78 +197,12 @@ struct App {
     // Give every node an id (widgets have theirs; items get one per parent
     // and position, kept across frames) and remember them by id.
     define _a11y_number(self, node: AccessNode, parent_id: Int, pos: Int) -> void {
-        if node.id == 0 {
-            key := String(parent_id) + "/" + String(pos)
-            if self._a11y_ids.has(key) {
-                v: Int = self._a11y_ids[key]
-                node.id = v
-            } else {
-                _a11y_counter[0] = _a11y_counter[0] + 1
-                node.id = _a11y_counter[0]
-                self._a11y_ids[key] = node.id
-            }
-        }
-        self._a11y_nodes[String(node.id)] = node
-        i := 0
-        for c in node.children {
-            cn: AccessNode = c
-            self._a11y_number(cn, node.id, i)
-            i = i + 1
-        }
+        _app_a11y_number(self, node, parent_id, pos)
     }
 
     // The tree as the flat arrays Window.access_update takes.
     define _a11y_flatten(self, node: AccessNode, parent: Int, out: List) -> void {
-        ids: List = out[0]
-        me := ids.length()
-        ids.append(node.id)
-        pl: List = out[1]
-        pl.append(parent)
-        rl: List = out[2]
-        rl.append(node.role)
-        nl: List = out[3]
-        nl.append(node.name)
-        vl: List = out[4]
-        vl.append(node.value)
-        dl: List = out[5]
-        dl.append(node.description)
-        bits := 0
-        for st in node.states {
-            s: String = st
-            if s == "focusable" { bits = bits + 1 }
-            elif s == "focused" { bits = bits + 2 }
-            elif s == "disabled" { bits = bits + 4 }
-            elif s == "checked" { bits = bits + 8 }
-            elif s == "selected" { bits = bits + 16 }
-            elif s == "expanded" { bits = bits + 32 }
-            elif s == "collapsed" { bits = bits + 64 }
-            elif s == "editable" { bits = bits + 128 }
-            elif s == "multiline" { bits = bits + 256 }
-        }
-        sl: List = out[6]
-        sl.append(bits)
-        bl: List = out[7]
-        bl.append(node.x)
-        bl.append(node.y)
-        bl.append(node.width)
-        bl.append(node.height)
-        ml: List = out[8]
-        ml.append(node.level)
-        rng := []
-        if node.widget != null and node.index < 0 { rng = node.widget._a11y_range() }
-        if rng.length() == 3 {
-            ml.append(rng[0])
-            ml.append(rng[1])
-            ml.append(rng[2])
-        } else {
-            ml.append(0)
-            ml.append(0)
-            ml.append(0)
-        }
-        for c in node.children {
-            cn: AccessNode = c
-            self._a11y_flatten(cn, me, out)
-        }
+        _app_a11y_flatten(self, node, parent, out)
     }
 
     ---
@@ -429,11 +210,7 @@ struct App {
     — also what `access` events' targets refer to. Rebuilt on each call.
     ---
     define accessibility_with_ids(self) -> AccessNode {
-        tree := self.accessibility()
-        tree.id = -1
-        self._a11y_nodes = {}
-        self._a11y_number(tree, 0, 0)
-        return tree
+        return _app_accessibility_with_ids(self)
     }
 
     // While a screen reader reads the window: send it the tree. In a
@@ -442,97 +219,23 @@ struct App {
     // "Advanced, tab item, selected", and a new selection is a focus move)
     // — as native Windows controls do.
     define _a11y_sync(self) -> void {
-        if not self.win.access_active() { return }
-        tree := self._a11y_prepare()
-        out := [[], [], [], [], [], [], [], [], []]
-        self._a11y_flatten(tree, -1, out)
-        self.win.access_update(out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7], out[8])
+        _app_a11y_sync(self)
     }
 
     // The tree with ids, the screen reader's focus moved onto a selected item.
     define _a11y_prepare(self) -> AccessNode {
-        tree := self.accessibility_with_ids()
-        self._a11y_focus_id = 0
-        f := self.focus
-        if f != null and f.focused and self._a11y_nodes.has(String(f.access_id())) {
-            wn: AccessNode = self._a11y_nodes[String(f.access_id())]
-            target := _a11y_focus_item(wn)
-            if target != wn {
-                kept := []
-                for st in wn.states {
-                    s: String = st
-                    if s != "focused" { kept.append(s) }
-                }
-                wn.states = kept
-                target.states.append("focused")
-            }
-            self._a11y_focus_id = target.id
-        }
-        return tree
+        return _app_a11y_prepare(self)
     }
 
     // A screen reader's request (an "access" event).
     define _access_do(self, e: window.Event) -> void {
-        key := String(e.target)
-        if not self._a11y_nodes.has(key) { self.accessibility_with_ids() }
-        if not self._a11y_nodes.has(key) { return }
-        node: AccessNode = self._a11y_nodes[key]
-        w := node.widget
-        if w == null { return }
-        if e.action == "focus" {
-            if w.focusable and w.enabled { self.focus_on(w) }
-            return
-        }
-        w.access_action(e.action, e.text, node)
+        _app_access_do(self, e)
     }
 
     // After a frame: tell `on_access` when focus moved, or the focused
     // widget's name / value / states changed.
     define _a11y_check(self) -> void {
-        active := self.win.access_active()
-        if self.on_access == null and not active { return }
-        f := self.focus
-        if f == null {
-            self._a11y_focus = null
-            return
-        }
-        // The screen reader's focus (the widget, or its selected item).
-        moved := false
-        if active and self._a11y_focus_id != 0 and self._a11y_focus_id != self._a11y_sent_focus {
-            self.win.access_focus(self._a11y_focus_id)
-            self._a11y_sent_focus = self._a11y_focus_id
-            moved = true
-        }
-        if f != self._a11y_focus {
-            self.accessibility()                  // names fields from the Labels before them
-            node := f.access_node()
-            self._a11y_focus = f
-            if node == null { return }
-            self._a11y_key = node.describe()
-            self._a11y_last = node
-            // Focus that left for nothing and came back isn't news.
-            if f != self._a11y_reported {
-                self._a11y_reported = f
-                if self.on_access != null { self.on_access(AccessEvent("focus", node)) }
-            }
-            return
-        }
-        node := f.access_node()
-        if node == null { return }
-        k := node.describe()
-        if k != self._a11y_key {
-            self._a11y_key = k
-            if self.on_access != null { self.on_access(AccessEvent("value", node)) }
-            // (A new selection in a list-like widget was a focus move above.)
-            if active and not moved and self._a11y_focus_id == node.id {
-                before := self._a11y_last
-                if before == null or before.value != node.value { self.win.access_changed(node.id, "value") }
-                if before == null or before.name != node.name { self.win.access_changed(node.id, "name") }
-                if before == null or before.has("checked") != node.has("checked") { self.win.access_changed(node.id, "checked") }
-                if before == null or before.has("expanded") != node.has("expanded") { self.win.access_changed(node.id, "expanded") }
-            }
-            self._a11y_last = node
-        }
+        _app_a11y_check(self)
     }
 
     ---
@@ -558,14 +261,7 @@ struct App {
     }
 
     define _run_animations(self) -> void {
-        if self._anims.length() == 0 { return }
-        now := window.ticks()
-        live := []
-        for a in self._anims {
-            an: Animation = a
-            if an._tick(now) { live.append(an) }
-        }
-        self._anims = live
+        _app_run_animations(self)
     }
 
     --- True while something is being dragged (see `Widget.on_drag`). ---
@@ -575,55 +271,22 @@ struct App {
 
     // Menus whose shortcuts apply now.
     define _shortcut_menus(self, w: Widget, out: List) -> void {
-        if not w.visible or not w.enabled { return }
-        if w.context_menu != null and _focused_in(w) != null { out.append(w.context_menu) }
-        for c in w.children() {
-            cw: Widget = c
-            self._shortcut_menus(cw, out)
-        }
+        _app_shortcut_menus(self, w, out)
     }
 
     // Alt+letter: open the menu bar menu whose title starts with `key`.
     define _open_menu_key(self, key: String) -> Bool {
-        for b in _all_menu_bars(self._tree()) {
-            bar: MenuBar = b
-            if bar.open_key(key) { return true }
-        }
-        return false
+        return _app_open_menu_key(self, key)
     }
 
     // Run the enabled menu item whose shortcut is `e`; true if one did.
     define _run_shortcut(self, e: window.Event) -> Bool {
-        menus := []
-        self._shortcut_menus(self._tree(), menus)
-        for b in _all_menu_bars(self._tree()) {
-            bar: MenuBar = b
-            for m in bar.menus { menus.append(m) }
-        }
-        for mm in menus {
-            menu: Menu = mm
-            for it in menu.items {
-                item: MenuItem = it
-                if item.enabled and not item.is_separator() and item.matches(e) {
-                    if item.on_click != null { item.on_click() }
-                    return true
-                }
-            }
-        }
-        return false
+        return _app_run_shortcut(self, e)
     }
 
     // The innermost widget at (px, py) that something can be dropped on.
     define _drop_target(self, px: Int, py: Int) -> Widget {
-        path := []
-        _path(self._tree(), px, py, path)
-        i := path.length() - 1
-        while i >= 0 {
-            w: Widget = path[i]
-            if w.on_drop != null and w.enabled { return w }
-            i = i - 1
-        }
-        return null
+        return _app_drop_target(self, px, py)
     }
 
     --- True until the window is closed. ---
@@ -684,23 +347,7 @@ struct App {
     }
 
     define _cycle_focus(self, backwards: Bool) -> void {
-        chain := []
-        _focus_chain(self._tree(), chain)
-        if chain.length() == 0 { return }
-        idx := -1
-        i := 0
-        for c in chain {
-            if c.focused { idx = i }
-            i = i + 1
-        }
-        next := 0
-        if backwards {
-            next = chain.length() - 1
-            if idx > 0 { next = idx - 1 }
-        } elif idx >= 0 {
-            next = (idx + 1) % chain.length()
-        }
-        self.focus_on(chain[next])
+        _app_cycle_focus(self, backwards)
     }
 
     // What's laid out and drawn: `root`, under the title bar if there's one.
@@ -724,28 +371,7 @@ struct App {
     }
 
     define _layout_once(self) -> void {
-        tree := self._tree()
-        tree.measure(self.theme)
-        if self.title_bar == null {
-            tree.place(0, 0, self.win.width(), self.win.height())
-        } else {
-            // Maximized on Windows, the window overhangs the screen: keep
-            // the bar (and the rest) inside what's visible.
-            m := self.win.inset()
-            l: Int = m[0]
-            tp: Int = m[1]
-            r: Int = m[2]
-            b: Int = m[3]
-            tree.place(l, tp, _max(0, self.win.width() - l - r), _max(0, self.win.height() - tp - b))
-            // Tell the window where the bar drags it (only when that moved).
-            bar := self.title_bar
-            holes := bar.holes()
-            key := String(bar.x) + "," + String(bar.y) + " " + String(bar.width) + "x" + String(bar.height) + String(holes)
-            if key != self._hit_key {
-                self._hit_key = key
-                self.win.set_hit_areas([[bar.x, bar.y, bar.width, bar.height]], holes)
-            }
-        }
+        _app_layout_once(self)
     }
 
     --- Route one event to the widget it's for (also usable from tests); the mouse pointer follows. ---
@@ -762,235 +388,11 @@ struct App {
     one; "arrow" over a popup, or nothing). Set when it changes.
     ---
     define _update_pointer(self) -> void {
-        name := ""
-        if self._capture != null { name = self._capture.pointer_at(self._mx, self._my) }   // (a drag keeps its pointer)
-        if name == "" and self._capture == null and _popups.length() > 0 {
-            top: Widget = _popups[_popups.length() - 1]
-            if top.popup_contains(self._mx, self._my) { name = "arrow" }
-        }
-        if name == "" {
-            path := []
-            _path(self._tree(), self._mx, self._my, path)
-            i := path.length() - 1
-            while i >= 0 and name == "" {
-                w: Widget = path[i]
-                name = w.pointer_at(self._mx, self._my)
-                i = i - 1
-            }
-        }
-        if name == "" { name = "arrow" }
-        if name != self.win.pointer() { self.win.set_pointer(name) }
+        _app_update_pointer(self)
     }
 
     define _route(self, e: window.Event) -> void {
-        k := e.kind
-        if k == "access" {
-            self._access_do(e)
-            return
-        }
-        if self.title_bar != null and (k == "focus" or k == "blur") { self.title_bar.active = k == "focus" }
-        if k == "mouse_move" or k == "mouse_down" or k == "mouse_up" or k == "wheel" or k == "key_down" or k == "blur" {
-            if k == "mouse_move" {
-                self._mx = e.x
-                self._my = e.y
-                self._rested_at = window.ticks()
-                tip := _tip_at(self._tree(), e.x, e.y)
-                text := tip != null ? tip.tooltip_at(e.x, e.y) : ""
-                if tip != self._tip or text != self._tip_text {
-                    self._tip = tip
-                    self._tip_text = text
-                    self._tip_since = window.ticks()
-                }
-            } else {
-                self._tip_since = -1      // hidden until the mouse moves to another widget
-                self._rested_at = -1
-            }
-        }
-        // An open popup gets the mouse first; a click anywhere else closes it.
-        if _popups.length() > 0 and (k == "mouse_move" or k == "mouse_down" or k == "mouse_up" or k == "wheel") {
-            top: Widget = _popups[_popups.length() - 1]
-            px := e.x
-            py := e.y
-            if k == "wheel" {
-                px = self.win.mouse().0
-                py = self.win.mouse().1
-            }
-            if top.popup_contains(px, py) {
-                _clear_hover(self._tree())
-                top.popup_handle(e)
-                return
-            }
-            if k == "mouse_down" {
-                owner := _hit(self._tree(), e.x, e.y)
-                _close_popups()
-                // A click on the popup's own field just closes it.
-                if owner == top {
-                    self._capture = owner
-                    return
-                }
-            }
-        }
-        // Drag and drop: past 4 px of movement with the button held, the
-        // pressed widget's `on_drag` data travels to an `on_drop` target.
-        if k == "mouse_move" and self._drag_src != null and e.left and not self._dragging {
-            dx := e.x - self._drag_from_x
-            dy := e.y - self._drag_from_y
-            if dx * dx + dy * dy > 16 {
-                self._drag_data = self._drag_src.on_drag()
-                if self._drag_data != null {
-                    self._dragging = true
-                    if self._capture != null { self._capture.pressed = false }
-                } else {
-                    self._drag_src = null
-                }
-            }
-        }
-        if k == "mouse_up" and self._dragging {
-            target := self._drop_target(e.x, e.y)
-            data := self._drag_data
-            self._dragging = false
-            self._drag_src = null
-            self._drag_data = null
-            if self._capture != null {
-                cap := self._capture
-                self._capture = null
-                cap.pressed = false
-                // Released somewhere else: no click.
-                ev := window.Event("mouse_up")
-                ev.x = -100000
-                ev.y = -100000
-                ev.button = e.button
-                cap.handle(ev)
-            }
-            if target != null { target.drop_at(data, e.x, e.y) }
-            return
-        }
-        if k == "mouse_up" { self._drag_src = null }
-        if k == "mouse_move" {
-            _clear_hover(self._tree())
-            over := _hit(self._tree(), e.x, e.y)
-            if over != null { over.hovered = true }
-            if self._capture != null { self._capture.handle(e) }
-            return
-        }
-        // Right-click: the context menu of the innermost widget that has one.
-        if k == "mouse_down" and e.button == 3 {
-            path := []
-            _path(self._tree(), e.x, e.y, path)
-            i := path.length() - 1
-            while i >= 0 {
-                w: Widget = path[i]
-                menu := w.enabled ? w.context_menu_at(e.x, e.y) : null
-                if menu != null {
-                    _close_popups()
-                    // The widget sees the click first: a list or a tree selects
-                    // the row it's on, so the menu is about that row.
-                    w.handle(e)
-                    menu.open_at(e.x, e.y)
-                    return
-                }
-                i = i - 1
-            }
-            // No menu: the innermost that wants the click itself gets it (and its release).
-            i = path.length() - 1
-            while i >= 0 {
-                w: Widget = path[i]
-                if w.enabled and w.wants_right_click(e.x, e.y) {
-                    self._capture = w
-                    w.handle(e)
-                    return
-                }
-                i = i - 1
-            }
-            return
-        }
-        if k == "mouse_down" and e.button == 1 {
-            path := []
-            _path(self._tree(), e.x, e.y, path)
-            self._drag_src = null
-            i := path.length() - 1
-            while i >= 0 {
-                w: Widget = path[i]
-                if w.on_drag != null and w.enabled {
-                    self._drag_src = w
-                    self._drag_from_x = e.x
-                    self._drag_from_y = e.y
-                    break
-                }
-                i = i - 1
-            }
-        }
-        if k == "mouse_down" {
-            target := _hit(self._tree(), e.x, e.y)
-            if target != null and target.enabled {
-                if target.focusable { self.focus_on(target) }
-                self._capture = target
-                target.handle(e)
-            } else {
-                self.focus_on(null)
-            }
-            return
-        }
-        if k == "mouse_up" {
-            if self._capture != null {
-                cap := self._capture
-                self._capture = null
-                cap.handle(e)
-            }
-            return
-        }
-        if k == "wheel" {
-            // Innermost widget under the mouse that uses it (a list inside a
-            // scroll view scrolls itself; elsewhere the scroll view scrolls).
-            path := []
-            mx := self.win.mouse().0
-            my := self.win.mouse().1
-            if self._mx >= 0 {
-                mx = self._mx
-                my = self._my
-            }
-            _path(self._tree(), mx, my, path)
-            i := path.length() - 1
-            while i >= 0 {
-                w: Widget = path[i]
-                if w.enabled and w.handle(e) { return }
-                i = i - 1
-            }
-            return
-        }
-        // An input method composing in the focused field gets every key
-        // (no shortcuts, no Tab) until it's done.
-        if (k == "key_down" or k == "key_up" or k == "compose" or k == "text") and self.focus != null and self.focus.composing() {
-            self.focus.handle(e)
-            return
-        }
-        // on_key returning true keeps the key from everyone else (an app's
-        // own shortcut — not typed into the focused terminal / field too).
-        if k == "key_down" and self.on_key != null {
-            used := self.on_key(e)
-            if used == true { return }
-        }
-        // Menu shortcuts: from any menu bar, and the right-click menus of the
-        // focused widget and those around it. Not while a popup is open.
-        if k == "key_down" and _popups.length() == 0 and self._run_shortcut(e) { return }
-        // Alt+letter opens the menu bar menu with that first letter.
-        if k == "key_down" and e.alt and not e.ctrl and not e.meta and _popups.length() == 0 and self._open_menu_key(e.key) { return }
-        // An open popup that takes keys (a menu) gets them first.
-        if (k == "key_down" or k == "key_up" or k == "text" or k == "compose") and _popups.length() > 0 {
-            top: Widget = _popups[_popups.length() - 1]
-            if top.popup_key(e) { return }
-        }
-        if k == "key_down" and e.key == "tab" and not e.ctrl and not (self.focus != null and self.focus.takes_tab) {
-            self._cycle_focus(e.shift)
-            return
-        }
-        if k == "key_down" or k == "key_up" or k == "text" or k == "compose" {
-            if self.focus != null and self.focus.visible and self.focus.enabled { self.focus.handle(e) }
-            return
-        }
-        if k == "blur" {
-            _clear_hover(self._tree())
-        }
+        _app_route(self, e)
     }
 
     --- One frame: handle events, lay out, draw, present. False once the window is closed. ---
@@ -1006,18 +408,7 @@ struct App {
     it already has); nothing after a click or a key, until the mouse moves.
     ---
     define refresh_tip(self) -> void {
-        if self._rested_at < 0 { return }
-        
-        tip := _tip_at(self._tree(), self._mx, self._my)
-        text := tip != null ? tip.tooltip_at(self._mx, self._my) : ""
-
-        if tip == self._tip and text == self._tip_text { return }
-
-        self._tip = tip
-        self._tip_text = text
-        self._tip_since = self._rested_at
-        self._tip_shown = false
-        self._dirty = true
+        _app_refresh_tip(self)
     }
 
     ---
@@ -1040,28 +431,7 @@ struct App {
 
     // The timers that are due: run (and the frame drawn); the done ones dropped.
     define _run_timers(self) -> void {
-        if self._timers.length() == 0 { return }
-        now := window.ticks()
-        keep := []
-        for x in self._timers {
-            t: Timer = x
-            if not t.active { continue }
-            if now >= t.due {
-                t.action()
-                if t.interval > 0 and t.active {
-                    t.due = now + t.interval
-                } else {
-                    t.active = false
-                }
-            }
-            if t.active { keep.append(t) }
-        }
-        // (A timer added while they ran is in self._timers, not keep.)
-        for x in self._timers {
-            t: Timer = x
-            if t.active and not _list_has(keep, t) { keep.append(t) }
-        }
-        self._timers = keep
+        _app_run_timers(self)
     }
 
     ---
@@ -1070,87 +440,13 @@ struct App {
     yourself (tests, your own loop), it always draws.
     ---
     define step(self, force: Bool = true) -> Bool {
-        events := self._pending
-        self._pending = []
-        for e in self.win.events() { events.append(e) }
-        if self._pv_dir != "" {
-            for pe in self._preview_events() {
-                ev: window.Event = pe
-                self.win._track(ev)
-                events.append(ev)
-            }
-        }
-        for ev in events {
-            e: window.Event = ev
-            if not self.win.is_open() { return false }
-            self.dispatch(e)
-            self._dirty = true
-        }
-        if not self.win.is_open() { return false }
-        self._run_timers()
-        if not self.win.is_open() { return false }
-        if self._anims.length() > 0 { self._dirty = true }
-        self._run_animations()
-        if self.on_frame != null {
-            self.on_frame()
-            self._dirty = true                      // (it may have changed anything)
-        }
-        if not self.win.is_open() { return false }
-        self._drew = false
-        if not force and not self._dirty { return true }
-        self.layout()
-        self.draw()
-        self.win.present()
-        if self._pv_dir != "" { self._preview_frame() }
-        self._a11y_sync()
-        self._a11y_check()
-        self._dirty = false
-        self._drew = true
-        return true
+        return _app_step(self, force)
     }
 
     // In how many ms a frame is due though no event comes (-1: none): an
     // animation now, a tooltip when its delay is over, a caret's blink.
     define _next_wake(self) -> Int {
-        if self._anims.length() > 0 or self.on_frame != null {
-            self._wake_draws = true
-            return 0
-        }
-        wake := -1
-        tip := self._tip
-        if tip != null and tip.visible and self._tip_since >= 0 {
-            left := self.tooltip_delay - (window.ticks() - self._tip_since)
-            if left > 0 {
-                wake = left
-                self._tip_shown = false
-            } elif not self._tip_shown {
-                self._tip_shown = true
-                wake = 0
-            }
-        }
-        if self.focus != null and self.focus.visible {
-            f := self.focus.next_redraw()
-            if f >= 0 and (wake < 0 or f < wake) { wake = f }
-        }
-        if _popups.length() > 0 {
-            top: Widget = _popups[_popups.length() - 1]
-            f := top.next_redraw()
-            if f >= 0 and (wake < 0 or f < wake) { wake = f }
-        }
-        self._wake_draws = true
-        if self._timers.length() > 0 {
-            now := window.ticks()
-            for x in self._timers {
-                t: Timer = x
-                if not t.active { continue }
-                left := _max(0, t.due - now)
-                if wake < 0 or left < wake {
-                    wake = left
-                    self._wake_draws = false
-                }
-            }
-        }
-        return wake
+        return _app_next_wake(self)
     }
 
     // ----- previewed (QUIRK_UI_PREVIEW=<folder>) -----
@@ -1162,101 +458,24 @@ struct App {
     //                       "key_up key", "text <the rest of the line>"
 
     define _preview_start(self) -> void {
-        d := self._pv_dir
-        try {
-            ev := fs.join(d, "events")
-            if fs.is_file(ev) { self._pv_off = fs.read_text(ev).length() }      // (a restart: not the old ones)
-            n := fs.join(d, "frame.n")
-            if fs.is_file(n) { self._pv_n = Int(fs.read_text(n).trim()) }
-        } catch (Exception) {
-            self._pv_off = 0
-        }
+        _app_preview_start(self)
     }
 
     define _preview_frame(self) -> void {
-        d := self._pv_dir
-        try {
-            tmp := fs.join(d, "frame.tmp.bmp")
-            self.win.screenshot(tmp)
-            fs.rename(tmp, fs.join(d, "frame.bmp"))
-            self._pv_n = self._pv_n + 1
-            fs.write_text(fs.join(d, "frame.n"), String(self._pv_n))
-        } catch (Exception) {
-            self._pv_n = self._pv_n          // (the view may be reading it: the next frame)
-        }
+        _app_preview_frame(self)
     }
 
     define _preview_events(self) -> List {
-        out := []
-        // The view made the folder and removes it when it stops: then this
-        // app goes too (it may outlive a watcher that was killed).
-        if not fs.is_dir(self._pv_dir) {
-            self.close()
-            return out
-        }
-        p := fs.join(self._pv_dir, "events")
-        if not fs.is_file(p) { return out }
-        text := ""
-        try { text = fs.read_text(p) } catch (e: Exception) { return out }
-        if text.length() <= self._pv_off { return out }
-        chunk := text.substring(self._pv_off, text.length())
-        end := -1
-        at := chunk.find("\n")
-        while at >= 0 {
-            end = at
-            at = chunk.find("\n", at + 1)
-        }
-        if end < 0 { return out }                       // (a line still being written)
-        self._pv_off = self._pv_off + end + 1
-        for l in chunk.substring(0, end).split("\n") {
-            e := preview_event(String(l))
-            if e != null { out.append(e) }
-        }
-        return out
+        return _app_preview_events(self)
     }
 
     --- Draw the tree, open popups and the tooltip (what `step` shows). ---
     define draw(self) -> void {
-        t := self.theme
-        _clips.clear()
-        self.win.unclip()
-        self.win.clear(t.background)
-        self._tree().draw(self.win, t)
-        if self._dragging {
-            over := self._drop_target(self._mx, self._my)
-            box: List = over != null ? over.drop_box(self._mx, self._my) : null
-            if box != null { self.win.rect(Int(box[0]) - 2, Int(box[1]) - 2, Int(box[2]) + 4, Int(box[3]) + 4, t.accent, fill=false) }
-            label := self._drag_src != null ? self._drag_src.drag_label(self._drag_data) : "?"
-            if label.length() > 30 { label = label.substring(0, 30) + "..." }
-            lw := t.text_w(label) + 12
-            self.win.rect(self._mx + 12, self._my + 8, lw, t.line() + 6, mix(t.surface, t.accent, 25))
-            self.win.rect(self._mx + 12, self._my + 8, lw, t.line() + 6, t.accent, fill=false)
-            self.win.text(label, self._mx + 18, self._my + 11, t.text, scale=t.scale, font=t.font)
-        }
-        for o in _popups {
-            p: Widget = o
-            p.draw_popup(self.win, t)
-        }
-        tip := self._tip
-        if tip != null {
-            if tip.visible and self._tip_since >= 0 and window.ticks() - self._tip_since >= self.tooltip_delay {
-                self._draw_tip(self._tip_text)
-            }
-        }
+        _app_draw(self)
     }
 
     define _draw_tip(self, text: String) -> void {
-        t := self.theme
-        tw := t.text_w(text) + 12
-        th := text.split("\n").length() * t.line() + 8
-        tx := _clamp(self._mx + 12, 0, _max(0, self.win.width() - tw))
-        ty := self._my + 20
-        if ty + th > self.win.height() { ty = _max(0, self._my - th - 4) }
-        st := t.style("tooltip")                       // (the theme's "tooltip": background, border_color, color)
-        if st == null { st = Style() }
-        self.win.rect(tx, ty, tw, th, _set_or(st.background, mix(t.surface, t.text, 12)))
-        self.win.rect(tx, ty, tw, th, _set_or(st.border_color, t.border), fill=false)
-        self.win.text(text, tx + 6, ty + 4, _set_or(st.color, t.text), scale=t.scale, font=t.font)
+        _app_draw_tip(self, text)
     }
 
     --- Run until the window closes, about `fps` frames a second. ---
@@ -1268,31 +487,6 @@ struct App {
     almost nothing, and input isn't held up behind frames nobody needs).
     ---
     define run(self, fps: Int = 60) -> void {
-        budget := 1000 / fps
-        while self.is_open() {
-            start := window.ticks()
-            if not self.step(false) { break }
-            if not self.is_open() { break }
-            if self._drew {
-                left := budget - (window.ticks() - start)
-                if left > 0 { window.sleep(left) }       // (events that arrive meanwhile: one frame)
-                continue
-            }
-            wake := self._next_wake()
-            if wake == 0 {
-                if self._wake_draws { self._dirty = true }
-                continue
-            }
-            // (Previewed: the view's events come from a file — look every 30 ms.)
-            looked := self._pv_dir != "" and (wake < 0 or wake > 30)
-            if looked { wake = 30 }
-            e := self.win.wait_event(wake < 0 ? 250 : wake)
-            if e != null {
-                self._pending.append(e)
-            } elif wake > 0 and self._wake_draws and not looked {
-                self._dirty = true                       // a frame that's due (blink, tooltip)
-            }
-        }
-        self._done()                                     // (its window closed: what it loaded freed)
+        _app_run(self, fps)
     }
 }

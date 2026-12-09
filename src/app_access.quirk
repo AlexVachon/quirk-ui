@@ -1,0 +1,198 @@
+// ui: App and screen readers — the accessibility tree sent to the window, its requests back
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { _a11y_counter, _popups }
+from .widget use { Widget }
+from .access use { AccessEvent, AccessNode, _a11y_focus_item }
+from .app use { App }
+
+define _app_accessibility(self: App) -> AccessNode {
+    top := AccessNode("window", self.win.title, "", 0, 0, self.win.width(), self.win.height())
+    if self.win.is_open() and self._tree() != null {
+        rn := self._tree().access_node()
+        if rn != null { top.children.append(rn) }
+        for pw in _popups {
+            pop: Widget = pw
+            pn := pop.access_node()
+            if pn != null and not (pop == self._tree()) { top.children.append(pn) }
+        }
+    }
+    if self.focus != null and self.focus.focused {
+        top.states.append("active")
+    }
+    return top
+}
+
+define _app_a11y_number(self: App, node: AccessNode, parent_id: Int, pos: Int) -> void {
+    if node.id == 0 {
+        key := String(parent_id) + "/" + String(pos)
+        if self._a11y_ids.has(key) {
+            v: Int = self._a11y_ids[key]
+            node.id = v
+        } else {
+            _a11y_counter[0] = _a11y_counter[0] + 1
+            node.id = _a11y_counter[0]
+            self._a11y_ids[key] = node.id
+        }
+    }
+    self._a11y_nodes[String(node.id)] = node
+    i := 0
+    for c in node.children {
+        cn: AccessNode = c
+        self._a11y_number(cn, node.id, i)
+        i = i + 1
+    }
+}
+
+define _app_a11y_flatten(self: App, node: AccessNode, parent: Int, out: List) -> void {
+    ids: List = out[0]
+    me := ids.length()
+    ids.append(node.id)
+    pl: List = out[1]
+    pl.append(parent)
+    rl: List = out[2]
+    rl.append(node.role)
+    nl: List = out[3]
+    nl.append(node.name)
+    vl: List = out[4]
+    vl.append(node.value)
+    dl: List = out[5]
+    dl.append(node.description)
+    bits := 0
+    for st in node.states {
+        s: String = st
+        if s == "focusable" { bits = bits + 1 }
+        elif s == "focused" { bits = bits + 2 }
+        elif s == "disabled" { bits = bits + 4 }
+        elif s == "checked" { bits = bits + 8 }
+        elif s == "selected" { bits = bits + 16 }
+        elif s == "expanded" { bits = bits + 32 }
+        elif s == "collapsed" { bits = bits + 64 }
+        elif s == "editable" { bits = bits + 128 }
+        elif s == "multiline" { bits = bits + 256 }
+    }
+    sl: List = out[6]
+    sl.append(bits)
+    bl: List = out[7]
+    bl.append(node.x)
+    bl.append(node.y)
+    bl.append(node.width)
+    bl.append(node.height)
+    ml: List = out[8]
+    ml.append(node.level)
+    rng := []
+    if node.widget != null and node.index < 0 { rng = node.widget._a11y_range() }
+    if rng.length() == 3 {
+        ml.append(rng[0])
+        ml.append(rng[1])
+        ml.append(rng[2])
+    } else {
+        ml.append(0)
+        ml.append(0)
+        ml.append(0)
+    }
+    for c in node.children {
+        cn: AccessNode = c
+        self._a11y_flatten(cn, me, out)
+    }
+}
+
+define _app_accessibility_with_ids(self: App) -> AccessNode {
+    tree := self.accessibility()
+    tree.id = -1
+    self._a11y_nodes = {}
+    self._a11y_number(tree, 0, 0)
+    return tree
+}
+
+define _app_a11y_sync(self: App) -> void {
+    if not self.win.access_active() { return }
+    tree := self._a11y_prepare()
+    out := [[], [], [], [], [], [], [], [], []]
+    self._a11y_flatten(tree, -1, out)
+    self.win.access_update(out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7], out[8])
+}
+
+define _app_a11y_prepare(self: App) -> AccessNode {
+    tree := self.accessibility_with_ids()
+    self._a11y_focus_id = 0
+    f := self.focus
+    if f != null and f.focused and self._a11y_nodes.has(String(f.access_id())) {
+        wn: AccessNode = self._a11y_nodes[String(f.access_id())]
+        target := _a11y_focus_item(wn)
+        if target != wn {
+            kept := []
+            for st in wn.states {
+                s: String = st
+                if s != "focused" { kept.append(s) }
+            }
+            wn.states = kept
+            target.states.append("focused")
+        }
+        self._a11y_focus_id = target.id
+    }
+    return tree
+}
+
+define _app_access_do(self: App, e: window.Event) -> void {
+    key := String(e.target)
+    if not self._a11y_nodes.has(key) { self.accessibility_with_ids() }
+    if not self._a11y_nodes.has(key) { return }
+    node: AccessNode = self._a11y_nodes[key]
+    w := node.widget
+    if w == null { return }
+    if e.action == "focus" {
+        if w.focusable and w.enabled { self.focus_on(w) }
+        return
+    }
+    w.access_action(e.action, e.text, node)
+}
+
+define _app_a11y_check(self: App) -> void {
+    active := self.win.access_active()
+    if self.on_access == null and not active { return }
+    f := self.focus
+    if f == null {
+        self._a11y_focus = null
+        return
+    }
+    // The screen reader's focus (the widget, or its selected item).
+    moved := false
+    if active and self._a11y_focus_id != 0 and self._a11y_focus_id != self._a11y_sent_focus {
+        self.win.access_focus(self._a11y_focus_id)
+        self._a11y_sent_focus = self._a11y_focus_id
+        moved = true
+    }
+    if f != self._a11y_focus {
+        self.accessibility()                  // names fields from the Labels before them
+        node := f.access_node()
+        self._a11y_focus = f
+        if node == null { return }
+        self._a11y_key = node.describe()
+        self._a11y_last = node
+        // Focus that left for nothing and came back isn't news.
+        if f != self._a11y_reported {
+            self._a11y_reported = f
+            if self.on_access != null { self.on_access(AccessEvent("focus", node)) }
+        }
+        return
+    }
+    node := f.access_node()
+    if node == null { return }
+    k := node.describe()
+    if k != self._a11y_key {
+        self._a11y_key = k
+        if self.on_access != null { self.on_access(AccessEvent("value", node)) }
+        // (A new selection in a list-like widget was a focus move above.)
+        if active and not moved and self._a11y_focus_id == node.id {
+            before := self._a11y_last
+            if before == null or before.value != node.value { self.win.access_changed(node.id, "value") }
+            if before == null or before.name != node.name { self.win.access_changed(node.id, "name") }
+            if before == null or before.has("checked") != node.has("checked") { self.win.access_changed(node.id, "checked") }
+            if before == null or before.has("expanded") != node.has("expanded") { self.win.access_changed(node.id, "expanded") }
+        }
+        self._a11y_last = node
+    }
+}

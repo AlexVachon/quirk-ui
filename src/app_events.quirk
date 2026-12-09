@@ -1,0 +1,252 @@
+// ui: App routing an event — to the popups, the title bar, the focused widget, the one under the mouse; the pointer it shows
+
+use window
+from .util use { _popups }
+from .widget use { Widget }
+from .menus use { Menu }
+from .app_parts use { _clear_hover, _close_popups, _hit, _path, _tip_at }
+from .app use { App }
+
+define _app_route(self: App, e: window.Event) -> void {
+    k := e.kind
+    if k == "access" {
+        self._access_do(e)
+        return
+    }
+    if self.title_bar != null and (k == "focus" or k == "blur") { self.title_bar.active = k == "focus" }
+    if k == "mouse_move" or k == "mouse_down" or k == "mouse_up" or k == "wheel" or k == "key_down" or k == "blur" {
+        if k == "mouse_move" {
+            self._mx = e.x
+            self._my = e.y
+            self._rested_at = window.ticks()
+            tip := _tip_at(self._tree(), e.x, e.y)
+            text := tip != null ? tip.tooltip_at(e.x, e.y) : ""
+            if tip != self._tip or text != self._tip_text {
+                self._tip = tip
+                self._tip_text = text
+                self._tip_since = window.ticks()
+            }
+        } else {
+            self._tip_since = -1      // hidden until the mouse moves to another widget
+            self._rested_at = -1
+        }
+    }
+    // An open popup gets the mouse first; a click anywhere else closes it.
+    if _popups.length() > 0 and (k == "mouse_move" or k == "mouse_down" or k == "mouse_up" or k == "wheel") {
+        top: Widget = _popups[_popups.length() - 1]
+        px := e.x
+        py := e.y
+        if k == "wheel" {
+            px = self.win.mouse().0
+            py = self.win.mouse().1
+        }
+        if top.popup_contains(px, py) {
+            _clear_hover(self._tree())
+            top.popup_handle(e)
+            return
+        }
+        if k == "mouse_down" {
+            owner := _hit(self._tree(), e.x, e.y)
+            _close_popups()
+            // A click on the popup's own field just closes it.
+            if owner == top {
+                self._capture = owner
+                return
+            }
+        }
+    }
+    // Drag and drop: past 4 px of movement with the button held, the
+    // pressed widget's `on_drag` data travels to an `on_drop` target.
+    if k == "mouse_move" and self._drag_src != null and e.left and not self._dragging {
+        dx := e.x - self._drag_from_x
+        dy := e.y - self._drag_from_y
+        if dx * dx + dy * dy > 16 {
+            self._drag_data = self._drag_src.on_drag()
+            if self._drag_data != null {
+                self._dragging = true
+                if self._capture != null { self._capture.pressed = false }
+            } else {
+                self._drag_src = null
+            }
+        }
+    }
+    if k == "mouse_up" and self._dragging {
+        target := self._drop_target(e.x, e.y)
+        data := self._drag_data
+        self._dragging = false
+        self._drag_src = null
+        self._drag_data = null
+        if self._capture != null {
+            cap := self._capture
+            self._capture = null
+            cap.pressed = false
+            // Released somewhere else: no click.
+            ev := window.Event("mouse_up")
+            ev.x = -100000
+            ev.y = -100000
+            ev.button = e.button
+            cap.handle(ev)
+        }
+        if target != null { target.drop_at(data, e.x, e.y) }
+        return
+    }
+    if k == "mouse_up" { self._drag_src = null }
+    if k == "mouse_move" {
+        _clear_hover(self._tree())
+        over := _hit(self._tree(), e.x, e.y)
+        if over != null { over.hovered = true }
+        if self._capture != null { self._capture.handle(e) }
+        return
+    }
+    // Right-click: the context menu of the innermost widget that has one.
+    if k == "mouse_down" and e.button == 3 {
+        path := []
+        _path(self._tree(), e.x, e.y, path)
+        i := path.length() - 1
+        while i >= 0 {
+            w: Widget = path[i]
+            menu := w.enabled ? w.context_menu_at(e.x, e.y) : null
+            if menu != null {
+                _close_popups()
+                // The widget sees the click first: a list or a tree selects
+                // the row it's on, so the menu is about that row.
+                w.handle(e)
+                menu.open_at(e.x, e.y)
+                return
+            }
+            i = i - 1
+        }
+        // No menu: the innermost that wants the click itself gets it (and its release).
+        i = path.length() - 1
+        while i >= 0 {
+            w: Widget = path[i]
+            if w.enabled and w.wants_right_click(e.x, e.y) {
+                self._capture = w
+                w.handle(e)
+                return
+            }
+            i = i - 1
+        }
+        return
+    }
+    if k == "mouse_down" and e.button == 1 {
+        path := []
+        _path(self._tree(), e.x, e.y, path)
+        self._drag_src = null
+        i := path.length() - 1
+        while i >= 0 {
+            w: Widget = path[i]
+            if w.on_drag != null and w.enabled {
+                self._drag_src = w
+                self._drag_from_x = e.x
+                self._drag_from_y = e.y
+                break
+            }
+            i = i - 1
+        }
+    }
+    if k == "mouse_down" {
+        target := _hit(self._tree(), e.x, e.y)
+        if target != null and target.enabled {
+            if target.focusable { self.focus_on(target) }
+            self._capture = target
+            target.handle(e)
+        } else {
+            self.focus_on(null)
+        }
+        return
+    }
+    if k == "mouse_up" {
+        if self._capture != null {
+            cap := self._capture
+            self._capture = null
+            cap.handle(e)
+        }
+        return
+    }
+    if k == "wheel" {
+        // Innermost widget under the mouse that uses it (a list inside a
+        // scroll view scrolls itself; elsewhere the scroll view scrolls).
+        path := []
+        mx := self.win.mouse().0
+        my := self.win.mouse().1
+        if self._mx >= 0 {
+            mx = self._mx
+            my = self._my
+        }
+        _path(self._tree(), mx, my, path)
+        i := path.length() - 1
+        while i >= 0 {
+            w: Widget = path[i]
+            if w.enabled and w.handle(e) { return }
+            i = i - 1
+        }
+        return
+    }
+    // An input method composing in the focused field gets every key
+    // (no shortcuts, no Tab) until it's done.
+    if (k == "key_down" or k == "key_up" or k == "compose" or k == "text") and self.focus != null and self.focus.composing() {
+        self.focus.handle(e)
+        return
+    }
+    // on_key returning true keeps the key from everyone else (an app's
+    // own shortcut — not typed into the focused terminal / field too).
+    if k == "key_down" and self.on_key != null {
+        used := self.on_key(e)
+        if used == true { return }
+    }
+    // Menu shortcuts: from any menu bar, and the right-click menus of the
+    // focused widget and those around it. Not while a popup is open.
+    if k == "key_down" and _popups.length() == 0 and self._run_shortcut(e) { return }
+    // Alt+letter opens the menu bar menu with that first letter.
+    if k == "key_down" and e.alt and not e.ctrl and not e.meta and _popups.length() == 0 and self._open_menu_key(e.key) { return }
+    // An open popup that takes keys (a menu) gets them first.
+    if (k == "key_down" or k == "key_up" or k == "text" or k == "compose") and _popups.length() > 0 {
+        top: Widget = _popups[_popups.length() - 1]
+        if top.popup_key(e) { return }
+    }
+    if k == "key_down" and e.key == "tab" and not e.ctrl and not (self.focus != null and self.focus.takes_tab) {
+        self._cycle_focus(e.shift)
+        return
+    }
+    if k == "key_down" or k == "key_up" or k == "text" or k == "compose" {
+        if self.focus != null and self.focus.visible and self.focus.enabled { self.focus.handle(e) }
+        return
+    }
+    if k == "blur" {
+        _clear_hover(self._tree())
+    }
+}
+
+define _app_update_pointer(self: App) -> void {
+    name := ""
+    if self._capture != null { name = self._capture.pointer_at(self._mx, self._my) }   // (a drag keeps its pointer)
+    if name == "" and self._capture == null and _popups.length() > 0 {
+        top: Widget = _popups[_popups.length() - 1]
+        if top.popup_contains(self._mx, self._my) { name = "arrow" }
+    }
+    if name == "" {
+        path := []
+        _path(self._tree(), self._mx, self._my, path)
+        i := path.length() - 1
+        while i >= 0 and name == "" {
+            w: Widget = path[i]
+            name = w.pointer_at(self._mx, self._my)
+            i = i - 1
+        }
+    }
+    if name == "" { name = "arrow" }
+    if name != self.win.pointer() { self.win.set_pointer(name) }
+}
+
+define _app_drop_target(self: App, px: Int, py: Int) -> Widget {
+    path := []
+    _path(self._tree(), px, py, path)
+    i := path.length() - 1
+    while i >= 0 {
+        w: Widget = path[i]
+        if w.on_drop != null and w.enabled { return w }
+        i = i - 1
+    }
+    return null
+}

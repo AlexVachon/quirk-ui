@@ -7,7 +7,7 @@ from .util use { mix, _bar_bottom, _clamp, _max, _min, _popups }
 from .theme use { Theme }
 from .widget use { Widget }
 from .text_input use { TextInput }
-from .app use { _close_popups }
+from .app_parts use { _close_popups }
 from .style use { Style, _set_or }
 from .look use { style_for, part_for }
 

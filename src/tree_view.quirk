@@ -3,16 +3,15 @@
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
 use window
-from .util use { mix, _clamp, _max, _min }
+from .util use { _max, _min }
 from .theme use { Theme }
-from .widget use { Widget, _clip_pop, _clip_push, _ink }
+from .widget use { Widget }
 from .access use { AccessNode }
-from .icons use { draw_icon, has_icon }
 from .tree_drag use { _tree_drop_place, _tree_drop_box }
-from .tree_edit use { _RowEdit, _row_edit_handle, _row_edit_draw }
-from .tree_scroll use { _tree_bar_press, _tree_bar_drag }
-from .style use { Style, _set_or }
-from .look use { style_for, part_for, _draw_frame, _hover_row }
+from .tree_edit use { _RowEdit }
+from .style use { Style }
+from .tree_draw use { _tree_draw_row_end, _tree_draw_icon, _tree_draw_flat, _tree_draw }
+from .tree_input use { _tree_handle, _tree_action_at }
 
 ---
 One node of a `ui.TreeView`: `text`, `children` (TreeNodes), whether it's
@@ -390,101 +389,12 @@ struct TreeView : Widget {
     }
 
     define handle(self, e: window.Event) -> Bool {
-        if not self.enabled { return false }
-        if self._edit != null and _row_edit_handle(self, e) { return true }
-        // The scrollbar held: it has the mouse until let go (no row is clicked).
-        if self._bar_grab >= 0 {
-            if e.kind == "mouse_move" { _tree_bar_drag(self, e.y) }
-            if e.kind == "mouse_up" { self._bar_grab = -1 }
-            if e.kind == "mouse_move" or e.kind == "mouse_up" { return true }
-        }
-        if e.kind == "mouse_down" and e.button == 1 and _tree_bar_press(self, e.x, e.y) {
-            self._press = null                               // (a drag of the bar isn't a row's)
-            return true
-        }
-        if e.kind == "mouse_down" and e.button == 1 { self._press = self.node_at(e.x, e.y) }
-        vis := self.visible_nodes()
-        // A right-click selects its row for the context menu — quietly: no
-        // toggle, no on_select (it isn't a pick: a file isn't opened).
-        if e.kind == "mouse_down" and e.button == 3 {
-            n := self.node_at(e.x, e.y)
-            if n != null { self.selected = n }
-            return true
-        }
-        if e.kind == "mouse_down" and e.button == 1 {
-            act := self._action_at(e.x, e.y)
-            if act != null {
-                go: Callable = act[5]
-                go()
-                return true
-            }
-            row := (e.y - self.y - self._pad()) / self._row_h()
-            i := self._top + row
-            if row >= 0 and i < vis.length() {
-                n: TreeNode = vis[i]
-                arrow_x := self.x + 6 + n.depth() * self._ind
-                if self.flat {
-                    if e.clicks <= 1 { self.toggle(n) }            // a click opens / closes a parent (not again on a double-click)
-                } elif e.clicks >= 2 or (e.x >= arrow_x - 2 and e.x < arrow_x + 14) {
-                    self.toggle(n)
-                }
-                self.select(n)
-                if e.clicks >= 2 and self.on_double_click != null { self.on_double_click(n) }
-            }
-            return true
-        }
-        if e.kind == "mouse_up" { return true }
-        if e.kind == "wheel" {
-            most := _max(0, vis.length() - self._shown())
-            self._top = _clamp(self._top - e.dy, 0, most)
-            return true
-        }
-        if e.kind != "key_down" or vis.length() == 0 { return false }
-        k := e.key
-        cur := self._index_of(vis, self.selected)
-        if k == "down" {
-            self.select(vis[_min(vis.length() - 1, cur + 1)])
-        } elif k == "up" {
-            self.select(vis[_max(0, cur - 1)])
-        } elif k == "home" {
-            self.select(vis[0])
-        } elif k == "end" {
-            self.select(vis[vis.length() - 1])
-        } elif self.selected == null {
-            return false
-        } elif k == "right" {
-            n := self.selected
-            if n.children.length() > 0 and not n.expanded {
-                self._open(n)
-            } elif n.children.length() > 0 {
-                self.select(n.children[0])
-            }
-        } elif k == "left" {
-            n := self.selected
-            if n.expanded {
-                n.expanded = false
-            } elif n.parent != null {
-                self.select(n.parent)
-            }
-        } elif k == "return" or k == "keypad_enter" or k == "space" {
-            self.toggle(self.selected)
-        } else {
-            return false
-        }
-        return true
+        return _tree_handle(self, e)
     }
 
     // The action button the last draw showed at (px, py) (null: none).
     define _action_at(self, px: Int, py: Int) -> List {
-        for x in self._act_boxes {
-            b: List = x
-            bx: Int = b[0]
-            by: Int = b[1]
-            bw: Int = b[2]
-            bh: Int = b[3]
-            if px >= bx and px < bx + bw and py >= by and py < by + bh { return b }
-        }
-        return null
+        return _tree_action_at(self, px, py)
     }
 
     --- An action button's tooltip under the point, else the tree's own. ---
@@ -500,248 +410,21 @@ struct TreeView : Widget {
 
     // A flat row's right part — its decoration, then (hovered / selected) its
     // actions, right to left from `right`; where the name's room ends.
-    define _draw_row_end(self, win: window.Window, t: Theme, n: TreeNode, ry: Int, rh: Int, right: Int, show_actions: Bool,
-                         base: Int, act: Style = null) -> List {
-        if act == null { act = Style() }
-        act_lit := act.hover != null ? _set_or(act.hover.background, mix(base, t.text, 16)) : mix(base, t.text, 16)
-        act_ink := _ink(self, _set_or(act.color, t.text), t)
-        tint := -1
-        ty := ry + (rh - t.line()) / 2
-        if self.decoration != null {
-            got := self.decoration(n)
-            if got != null {
-                d: List = got
-                text := String(d[0])
-                color: Int = d[1]
-                style := d.length() > 2 ? String(d[2]) : ""
-                tw := t.text_w(text)
-                if style == "pill" {
-                    ph := _min(rh - 4, t.line() + 2)
-                    pw := _max(tw + 10, ph)
-                    px := right - pw
-                    win.round_rect(Double(px), Double(ry + (rh - ph) / 2), Double(pw), Double(ph), Double(ph) / 2.0, color)
-                    win.text(text, px + (pw - tw) / 2, ty, _ink(self, t.text, t), scale=t.scale, font=t.font)
-                    right = px - 6
-                } else {
-                    w := _max(tw, t.char_w())
-                    win.text(text, right - w + (w - tw) / 2, ty, _ink(self, color, t), scale=t.scale, font=t.font)
-                    right = right - w - 8
-                    if style == "tint" { tint = color }
-                }
-            }
-        }
-        if show_actions and self.actions != null {
-            got := self.actions(n)
-            if got != null {
-                acts: List = got
-                m := win.mouse()
-                k := acts.length() - 1
-                while k >= 0 {
-                    a: List = acts[k]
-                    bw := _min(22, rh)
-                    bx := right - bw
-                    by := ry + (rh - bw) / 2
-                    if m.0 >= bx and m.0 < bx + bw and m.1 >= by and m.1 < by + bw {
-                        win.round_rect(Double(bx), Double(by), Double(bw), Double(bw), 4.0, act_lit)
-                    }
-                    draw_icon(win, String(a[0]), bx + bw / 2, by + bw / 2, 16, act_ink)
-                    self._act_boxes.append([bx, by, bw, bw, String(a[1]), a[2]])
-                    right = bx - 2
-                    k = k - 1
-                }
-            }
-        }
-        return [right, tint]
+    define _draw_row_end(self, win: window.Window, t: Theme, n: TreeNode, ry: Int, rh: Int, right: Int, show_actions: Bool, base: Int, act: Style = null) -> List {
+        return _tree_draw_row_end(self, win, t, n, ry, rh, right, show_actions, base, act)
     }
 
     // The badge `icon(node)` gives, at tx; where the name starts.
     define _draw_icon(self, win: window.Window, t: Theme, n: TreeNode, tx: Int, ry: Int, rh: Int) -> Int {
-        if self.icon == null { return tx }
-        got := self.icon(n)
-        if got == null { return tx }
-        parts: List = got
-        label := String(parts[0])
-        color: Int = parts[1]
-        if has_icon(label) {                               // (a drawn icon: file_icon's "file_json"...)
-            draw_icon(win, label, tx + 7, ry + rh / 2, 16, _ink(self, color, t))
-        } elif label != "" {
-            lw := t.text_w(label)
-            win.text(label, tx + _max(0, (14 - lw) / 2), ry + (rh - t.line()) / 2, _ink(self, color, t), scale=t.scale, font=t.font)
-        }
-        return tx + 20
+        return _tree_draw_icon(self, win, t, n, tx, ry, rh)
     }
 
     // The side-bar look (flat=true).
     define _draw_flat(self, win: window.Window, t: Theme) -> void {
-        st := style_for(self, "tree_view", t, Style(background=self.background))
-        row := part_for(self, "tree_view", "row", t, st)
-        act := part_for(self, "tree_view", "action", t, st)
-        hl := part_for(self, "tree_view", "highlight", t, st)
-        accent := _set_or(st.accent, t.accent)
-        text_ink := _set_or(st.color, t.text)
-        base := _set_or(st.background, t.background)
-        if st.background != -1 { win.rect(self.x, self.y, self.width, self.height, base) }
-        vis := self.visible_nodes()
-        rh := self._row_h()
-        shown := self._shown()
-        most := _max(0, vis.length() - shown)
-        if self._top > most { self._top = most }
-        hover_row := -1
-        if self.hovered {
-            m := win.mouse()
-            if m.0 >= self.x and m.0 < self.x + self.width and m.1 >= self.y {
-                hover_row = (m.1 - self.y) / rh
-            }
-        }
-        guide := _set_or(part_for(self, "tree_view", "guide", t, st).color, mix(base, t.text, 14))
-        dim := _set_or(part_for(self, "tree_view", "detail", t, st).color, t.muted)
-        self._act_boxes = []
-        if self._edit != null { self._edit.tx = -1 }           // (its row's draw sets it)
-        right_end := self.x + self.width - 6 - (vis.length() > shown ? 8 : 0)
-        _clip_push(win, self.x, self.y, self.width, self.height)
-        i := self._top
-        while i < vis.length() and i < self._top + shown {
-            n: TreeNode = vis[i]
-            ry := self.y + (i - self._top) * rh
-            now := row.state(self.enabled, i - self._top == hover_row, false, self.focused, n == self.selected)
-            fill := row.background
-            edge := -1
-            if n == self.selected {
-                if self.focused {
-                    fill = mix(base, accent, 28)
-                    edge = accent
-                } else {
-                    fill = mix(base, text_ink, 13)
-                }
-            } elif i - self._top == hover_row {
-                fill = mix(base, text_ink, 7)
-            }
-            fill = _set_or(now.background, fill)
-            if n == self.selected and self.focused { edge = _set_or(now.border_color, edge) }
-            if fill != -1 { win.rect(self.x, ry, self.width, rh, fill) }
-            if edge != -1 { win.rect(self.x, ry, self.width, rh, edge, fill=false) }
-            depth := n.depth()
-            if self.guides {
-                d := 0
-                while d < depth {
-                    win.rect(self.x + 10 + d * self._ind, ry, 1, rh, guide)
-                    d = d + 1
-                }
-            }
-            ax := self.x + 6 + depth * self._ind
-            cy := ry + rh / 2
-            ink := now.color != -1 ? now.color : _ink(self, _set_or(row.color, text_ink), t)
-            if n.children.length() > 0 {
-                // A thin chevron: › closed, ⌄ open (drawn smooth: icons.quirk's).
-                draw_icon(win, n.expanded ? "chevron_down" : "chevron_right", ax + 4, cy, 14, ink)
-            }
-            tx := self._draw_icon(win, t, n, ax + 16, ry, rh)
-            if self._edit != null and n == self._edit.node {
-                self._edit.tx = tx
-                self._edit.ry = ry
-                i = i + 1
-                continue
-            }
-            if self.highlight != null { _draw_highlight(win, t, n.text, self.highlight(n), tx, ry, rh, base, hl.background) }
-            if self.detail == null and self.decoration == null and self.actions == null {
-                win.text(n.text, tx, ry + (rh - t.line()) / 2, ink, scale=t.scale, font=t.font)
-            } else {
-                ends := self._draw_row_end(win, t, n, ry, rh, right_end, n == self.selected or i - self._top == hover_row, base, act=act)
-                room: Int = ends[0]
-                tint: Int = ends[1]
-                _clip_push(win, tx, ry, _max(0, room - tx), rh)
-                win.text(n.text, tx, ry + (rh - t.line()) / 2, tint != -1 ? _ink(self, tint, t) : ink, scale=t.scale, font=t.font)
-                if self.detail != null {
-                    more := String(self.detail(n))
-                    if more != "" {
-                        win.text(more, tx + t.text_w(n.text) + t.char_w(), ry + (rh - t.line()) / 2, _ink(self, dim, t), scale=t.scale, font=t.font)
-                    }
-                }
-                _clip_pop(win)
-            }
-            i = i + 1
-        }
-        _clip_pop(win)
-        if self._edit != null { _row_edit_draw(self, win, t, right_end) }
-        if vis.length() > shown and (self.hovered or self._bar_grab >= 0) {
-            bar := _max(16, self.height * shown / vis.length())
-            by := self.y + (self.height - bar) * self._top / _max(1, most)
-            win.rect(self.x + self.width - 8, by, 8, bar, _set_or(part_for(self, "tree_view", "scrollbar", t, st).color, mix(base, text_ink, 22)))
-        }
+        _tree_draw_flat(self, win, t)
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        if self.flat {
-            self._draw_flat(win, t)
-            return
-        }
-        st := style_for(self, "tree_view", t, Style(background=self.background))
-        _draw_frame(win, self, t, st, st.state(self.enabled, self.hovered, self.pressed, self.focused))
-        row := part_for(self, "tree_view", "row", t, st)
-        vis := self.visible_nodes()
-        rh := self._row_h()
-        shown := self._shown()
-        most := _max(0, vis.length() - shown)
-        if self._top > most { self._top = most }
-        _clip_push(win, self.x + 1, self.y + 1, self.width - 2, self.height - 2)
-        over := _hover_row(win, self, self.y + 2, rh, self._top, shown)
-        i := self._top
-        while i < vis.length() and i < self._top + shown {
-            n: TreeNode = vis[i]
-            ry := self.y + 2 + (i - self._top) * rh
-            now := row.state(self.enabled, i == over, false, self.focused, n == self.selected)
-            ink := _set_or(row.color, _set_or(st.color, t.text))
-            fill := row.background
-            if n == self.selected {
-                fill = _ink(self, _set_or(st.accent, t.accent), t)
-                ink = t.accent_text
-            }
-            fill = _set_or(now.background, fill)
-            if fill != -1 { win.rect(self.x + 2, ry, self.width - 4, rh, fill) }
-            if now.color != -1 { ink = now.color }
-            ax := self.x + 6 + n.depth() * self._ind
-            cy := ry + rh / 2
-            if n.children.length() > 0 {
-                // A small triangle: pointing right (collapsed) or down (expanded).
-                r := 0
-                while r <= 4 {
-                    if n.expanded {
-                        win.line(ax + r, cy - 2 + r, ax + 8 - r, cy - 2 + r, _ink(self, ink, t))
-                    } else {
-                        win.line(ax + 2 + r, cy - 4 + r, ax + 2 + r, cy + 4 - r, _ink(self, ink, t))
-                    }
-                    r = r + 1
-                }
-            }
-            tx := ax + 14
-            tx = self._draw_icon(win, t, n, tx, ry, rh)
-            win.text(n.text, tx, ry + (rh - t.line()) / 2, _ink(self, ink, t), scale=t.scale, font=t.font)
-            i = i + 1
-        }
-        _clip_pop(win)
-        if vis.length() > shown {
-            track := self.height - 4
-            bar := _max(8, track * shown / vis.length())
-            by := self.y + 2 + (track - bar) * self._top / _max(1, most)
-            win.rect(self.x + self.width - 5, by, 3, bar, _set_or(part_for(self, "tree_view", "scrollbar", t, st).color, t.muted))
-        }
+        _tree_draw(self, win, t)
     }
-}
-
-// A flat row's highlighted part (TreeView.highlight's [start, end(,
-// colour)]): a patch behind those characters — VS Code's search match
-// orange, faint over the row's colour, by default.
-define _draw_highlight(win: window.Window, t: Theme, text: String, got: Any, tx: Int, ry: Int, rh: Int, base: Int, fallback: Int = -1) -> void {
-    if got == null { return }
-    r: List = got
-    if r.length() < 2 { return }
-    a: Int = r[0]
-    b: Int = r[1]
-    if a < 0 { a = 0 }
-    if b > text.length() { b = text.length() }
-    if b <= a { return }
-    colour := r.length() > 2 ? Int(r[2]) : (fallback != -1 ? fallback : mix(base, 0xea5c00, 38))
-    x := tx + t.text_w(text.substring(0, a))
-    w := t.text_w(text.substring(a, b))
-    win.round_rect(x - 1, ry + 3, w + 2, rh - 6, 3, colour)
 }

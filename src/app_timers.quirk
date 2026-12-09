@@ -1,0 +1,86 @@
+// ui: App's timers and animations, and when its loop next wakes
+
+use window
+from .util use { _max, _popups }
+from .widget use { Widget }
+from .animation use { Animation }
+from .app_parts use { Timer, _list_has }
+from .app use { App }
+
+define _app_run_timers(self: App) -> void {
+    if self._timers.length() == 0 { return }
+    now := window.ticks()
+    keep := []
+    for x in self._timers {
+        t: Timer = x
+        if not t.active { continue }
+        if now >= t.due {
+            t.action()
+            if t.interval > 0 and t.active {
+                t.due = now + t.interval
+            } else {
+                t.active = false
+            }
+        }
+        if t.active { keep.append(t) }
+    }
+    // (A timer added while they ran is in self._timers, not keep.)
+    for x in self._timers {
+        t: Timer = x
+        if t.active and not _list_has(keep, t) { keep.append(t) }
+    }
+    self._timers = keep
+}
+
+define _app_next_wake(self: App) -> Int {
+    if self._anims.length() > 0 or self.on_frame != null {
+        self._wake_draws = true
+        return 0
+    }
+    wake := -1
+    tip := self._tip
+    if tip != null and tip.visible and self._tip_since >= 0 {
+        left := self.tooltip_delay - (window.ticks() - self._tip_since)
+        if left > 0 {
+            wake = left
+            self._tip_shown = false
+        } elif not self._tip_shown {
+            self._tip_shown = true
+            wake = 0
+        }
+    }
+    if self.focus != null and self.focus.visible {
+        f := self.focus.next_redraw()
+        if f >= 0 and (wake < 0 or f < wake) { wake = f }
+    }
+    if _popups.length() > 0 {
+        top: Widget = _popups[_popups.length() - 1]
+        f := top.next_redraw()
+        if f >= 0 and (wake < 0 or f < wake) { wake = f }
+    }
+    self._wake_draws = true
+    if self._timers.length() > 0 {
+        now := window.ticks()
+        for x in self._timers {
+            t: Timer = x
+            if not t.active { continue }
+            left := _max(0, t.due - now)
+            if wake < 0 or left < wake {
+                wake = left
+                self._wake_draws = false
+            }
+        }
+    }
+    return wake
+}
+
+define _app_run_animations(self: App) -> void {
+    if self._anims.length() == 0 { return }
+    now := window.ticks()
+    live := []
+    for a in self._anims {
+        an: Animation = a
+        if an._tick(now) { live.append(an) }
+    }
+    self._anims = live
+}
