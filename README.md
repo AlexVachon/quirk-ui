@@ -63,7 +63,7 @@ handles that key itself — Ctrl+Z in an editor, not the menu).
 A right-click on a `TreeView` / `ListView` row selects it (without
 `on_select`) before its widget's `context_menu` opens; `tree.node_at(x, y)`.
 `MenuBar(titles, menus, flat=true)` draws no bar of its own (for
-`app.title_bar.content`): a title is lit when hovered or open. Any widget can have a right-click menu:
+`app.title_bar.content`): a title is lit when hovered or open. `app.title_bar.trailing` is a widget on the bar's right, just before the window's buttons (an Update button). Any widget can have a right-click menu:
 `widget.context_menu = ui.Menu([...])`; `menu.open_at(x, y)` opens one
 from code. With no menu, a widget whose `wants_right_click(px, py)` says
 so gets the right-click itself, and its release (a terminal whose program

@@ -1958,6 +1958,29 @@ define test_title_bar() -> void {
     test.assert_false(app.is_open())
 }
 
+// A widget on the bar's right (the IDE's Update button): just left of the
+// window's buttons, not a drag area, it gets clicks, and the title stops
+// before it.
+define test_title_bar_trailing() -> void {
+    if not window.available() { return }
+    app := ui.App("My app", 500, 300, headless=true, title_bar=true)
+    app.root = ui.Column([ui.Label("body")], padding=0)
+    bar := app.title_bar
+    clicked := []
+    b := ui.Button("Update", on_click=fn() { clicked.append(1) })
+    bar.trailing = b
+    app.layout()
+    test.assert_eq(b.x + b.width, bar.buttons_box()[0] - 8)
+    test.assert_true(b.y >= bar.y and b.y + b.height <= bar.y + bar.height)
+    test.assert_eq(app.win.hit_at(b.x + 4, b.y + b.height / 2), "")
+    test.assert_eq(app.win.hit_at(100, 10), "drag")
+    click_on(app, b)
+    test.assert_eq(clicked.length(), 1)
+    test.assert_eq(bar.children().length(), 1)
+    app.draw()
+    app.close()
+}
+
 // Rows that say more (Source Control's): a dimmed detail, a decoration at
 // the right end tinting the name, a pill; actions on the selected row — a
 // click on one runs it (not the row's on_select), its tooltip, a hand.
