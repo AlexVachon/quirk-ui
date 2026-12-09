@@ -7,6 +7,8 @@ from .util use { mix, _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { _clip_pop, _clip_push, _ink, _sel_color }
 from .text_edit use { TextEdit }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 Multi-line text. Enter starts a new line; Up / Down / Page Up / Page Down
@@ -16,7 +18,8 @@ of the text). Editing, selection and copy / paste as for `TextEdit`.
 following the cursor) when the text is bigger. With `wrap=true` long
 lines break at spaces to fit the width (and the keys move along the
 wrapped lines) instead of scrolling sideways. `on_change(text)` runs on
-every edit.
+every edit. Its style ("text_area"): `background`, `color` the text,
+`border_color` (`accent` while focused); part "scrollbar" (`color`).
 ---
 struct TextArea : TextEdit {
     rows: Int
@@ -25,9 +28,16 @@ struct TextArea : TextEdit {
     _top: Int
     _left: Int
     _goal: Int
+    _text_ink: Int           // the text's colour this frame (its style's)
+    _fill: Int               // its inside's colour this frame
 
-    define __init(self, text: String = "", rows: Int = 6, columns: Int = 40, on_change: Callable = null, expand: Bool = false, wrap: Bool = false) -> void {
+    define __init(self, text: String = "", rows: Int = 6, columns: Int = 40, on_change: Callable = null, expand: Bool = false, wrap: Bool = false,
+                  style: Style = null, class_name: String = "") -> void {
         super().__init(text, on_change)
+        self.style = style
+        self.class_name = class_name
+        self._text_ink = 0
+        self._fill = 0
         self.rows = rows
         self.columns = columns
         self.wrap = wrap
@@ -212,14 +222,18 @@ struct TextArea : TextEdit {
 
     define draw(self, win: window.Window, t: Theme) -> void {
         self._fix()
-        win.rect(self.x, self.y, self.width, self.height, t.input)
-        border := t.border
+        st := style_for(self, "text_area", t)
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        self._fill = _set_or(now.background, _set_or(st.background, t.input))
+        self._text_ink = now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
+        win.rect(self.x, self.y, self.width, self.height, self._fill)
+        border := _set_or(st.border_color, t.border)
         if self.focused {
-            border = t.accent
+            border = _set_or(st.accent, t.accent)
         } elif self.hovered {
-            border = mix(t.border, t.text, 30)
+            border = mix(border, t.text, 30)
         }
-        win.rect(self.x, self.y, self.width, self.height, border, fill=false)
+        win.rect(self.x, self.y, self.width, self.height, _set_or(now.border_color, border), fill=false)
         self._t = t
         lh := t.line()
         shown := self._shown_rows()
@@ -261,7 +275,7 @@ struct TextArea : TextEdit {
                         win.rect(bx + px, ly, pw, lh, _sel_color(self, t))
                     }
                 }
-                win.text(bseg, bx, ly, _ink(self, t.text, t), scale=t.scale, font=t.font)
+                win.text(bseg, bx, ly, self._text_ink, scale=t.scale, font=t.font)
                 r = r + 1
                 continue
             }
@@ -287,7 +301,7 @@ struct TextArea : TextEdit {
             }
             if rb - ra > self._left {
                 win.text(self.text.substring(ra + self._left, rb), self.x + 8, ly,
-                         _ink(self, t.text, t), scale=t.scale, font=t.font)
+                         self._text_ink, scale=t.scale, font=t.font)
             }
             r = r + 1
         }
@@ -302,15 +316,15 @@ struct TextArea : TextEdit {
             cy := self.y + 6 + (cr - self._top) * lh
             if self._compose != "" {
                 // Inline: the composition at the cursor, the rest of the row after it.
-                win.rect(cx, cy, _max(0, self.x + self.width - 1 - cx), lh, t.input)
+                win.rect(cx, cy, _max(0, self.x + self.width - 1 - cx), lh, self._fill)
                 cw := self._draw_compose(win, t, cx, cy)
                 crb: Int = crow[1]
                 if crb > self.cursor {
-                    win.text(self.text.substring(self.cursor, crb), cx + cw, cy, _ink(self, t.text, t), scale=t.scale, font=t.font)
+                    win.text(self.text.substring(self.cursor, crb), cx + cw, cy, self._text_ink, scale=t.scale, font=t.font)
                 }
             } else {
                 win.text_input_area(cx, cy, 1, lh)
-                if (window.ticks() / 530) % 2 == 0 { win.rect(cx, cy, _max(1, t.scale), lh, t.text) }
+                if (window.ticks() / 530) % 2 == 0 { win.rect(cx, cy, _max(1, t.scale), lh, self._text_ink) }
             }
         }
         _clip_pop(win)
@@ -320,7 +334,7 @@ struct TextArea : TextEdit {
             bar := _max(8, track * shown / rows.length())
             most := _max(1, rows.length() - shown)
             by := self.y + 2 + (track - bar) * _min(self._top, most) / most
-            win.rect(self.x + self.width - 5, by, 3, bar, t.muted)
+            win.rect(self.x + self.width - 5, by, 3, bar, _set_or(part_for(self, "text_area", "scrollbar", t, style_for(self, "text_area", t)).color, t.muted))
         }
     }
 }

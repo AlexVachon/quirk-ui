@@ -5,11 +5,16 @@ from typing.collections.list use { List }
 use window
 from .util use { _max }
 from .theme use { Theme }
-from .widget use { Widget }
+from .widget use { Widget, draw_box }
+from .style use { Style, _set_or }
+from .look use { style_for }
 
 ---
 Children stacked top to bottom, each as wide as the column. Free height
-goes to children with `expand = true`.
+goes to children with `expand = true`. Its style ("column"; a Panel's:
+"panel") can give it a `background`, a `border` / `border_color` and
+`radius` corners; a Panel is the theme's surface with a 1 px border
+unless its style says otherwise.
 ---
 struct Column : Widget {
     padding: Int
@@ -78,7 +83,10 @@ struct Column : Widget {
 
     define draw(self, win: window.Window, t: Theme) -> void {
         if self.fill != -1 { win.rect(self.x, self.y, self.width, self.height, self.fill) }
-        if self.background {
+        kind := self.background ? "panel" : "column"
+        if _styled(self, kind, t) {
+            _draw_styled(win, self, kind, t, self.background)
+        } elif self.background {
             win.rect(self.x, self.y, self.width, self.height, t.surface)
             win.rect(self.x, self.y, self.width, self.height, t.border, fill=false)
         }
@@ -90,7 +98,8 @@ struct Column : Widget {
 
 ---
 Children side by side, each as tall as the row. Free width goes to
-children with `expand = true`.
+children with `expand = true`. Its style ("row") can give it a
+`background`, a `border` / `border_color` and `radius` corners.
 ---
 struct Row : Widget {
     padding: Int
@@ -154,10 +163,27 @@ struct Row : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
+        if _styled(self, "row", t) { _draw_styled(win, self, "row", t, false) }
         for c in self._kids {
             if c.visible { c.draw(win, t) }
         }
     }
+}
+
+// True if anyone styles this container (most aren't: nothing to resolve).
+define _styled(w: Widget, kind: String, t: Theme) -> Bool {
+    return w.style != null or w.class_name != "" or t.styles.has(kind)
+}
+
+// A styled Column / Row's box: its background, border and corners (a
+// Panel: the surface and a 1 px border unless set).
+define _draw_styled(win: window.Window, w: Widget, kind: String, t: Theme, panel: Bool) -> void {
+    st := style_for(w, kind, t)
+    now := st.state(w.enabled, w.hovered, w.pressed, w.focused)
+    if panel and st.border == -1 { st.border = 1 }
+    bg := _set_or(now.background, st.background)
+    if panel and bg == -1 { bg = t.surface }
+    draw_box(win, w, t, bg, border_ink=now.border_color, look=st)
 }
 
 --- A Column drawn on a raised surface with a border (12px padding by default). ---

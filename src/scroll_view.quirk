@@ -6,13 +6,16 @@ use window
 from .util use { mix, _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { Widget, _clip_pop, _clip_push, _focused_in }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 Shows `content` (any widget, usually a Column) in an area `height`
 pixels tall that scrolls when the content is taller: mouse wheel, drag
 the scroll bar, or Tab to a widget that's out of view. `offset` is how
 far it's scrolled (pixels). With `expand` it takes its container's free
-height instead.
+height instead. Its style ("scroll_view"): part "scrollbar" (`background`
+its track, `color` the thumb, `hover`: under the mouse or held).
 ---
 struct ScrollView : Widget {
     content: Widget
@@ -137,10 +140,13 @@ struct ScrollView : Widget {
             ty: Int = th[0]
             bar: Int = th[1]
             bx := self.x + self.width - self._bar_w() + 3
-            win.rect(bx, self.y, 4, self.height, mix(t.border, t.background, 40))
-            thumb := t.muted
-            if self._drag >= 0 or self.hovered { thumb = mix(t.muted, t.text, 40) }
-            win.rect(bx, ty, 4, bar, thumb)
+            sb := part_for(self, "scroll_view", "scrollbar", t, style_for(self, "scroll_view", t))
+            lit := self._drag >= 0 or self.hovered
+            now := sb.state(true, lit, self._drag >= 0, false)
+            win.rect(bx, self.y, 4, self.height, _set_or(now.background, _set_or(sb.background, mix(t.border, t.background, 40))))
+            thumb := _set_or(sb.color, t.muted)
+            if lit { thumb = mix(thumb, t.text, 40) }
+            win.rect(bx, ty, 4, bar, _set_or(now.color, thumb))
         }
     }
 }

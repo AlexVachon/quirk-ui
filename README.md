@@ -203,9 +203,11 @@ Your own widgets: subclass `ui.Widget` and override `measure`, `draw`,
 A `ui.Style` says how a widget looks: `background`, `color` (its text),
 `accent` (what's lit on it: a checkbox's tick, a slider's fill, a
 progress bar, a focused field's border), `border`, `border_color`,
-`radius`, `padding`, `font_size`, `weight` — and its colours while it's
-`hover`ed, `pressed`, `focused` or `disabled` (each one a Style). Every
-field is unset by default: unset, it's the widget's own look, as before.
+`radius`, `padding`, `font_size`, `weight` — its colours while it's
+`hover`ed, `pressed`, `focused`, `selected` or `disabled` (each one a
+Style), and `parts`: the Styles of its pieces (a list's rows, a table's
+header). Every field is unset by default: unset, it's the widget's own
+look, as before.
 
 ```quirk
 save := ui.Button("Save", style=ui.Style(background=green, radius=6, padding=8,
@@ -222,15 +224,46 @@ delete := ui.Button("Delete", class_name="danger")
 ui.styled(ui.Label("NEW"), class_name="badge")      // inline, for any widget
 ```
 
-Kinds: `label`, `button`, `checkbox`, `radio`, `slider`, `progress`,
-`text_input`, `title_bar`, `title_bar.button` (minimize, maximize),
-`title_bar.close`. A widget's look is merged from, each over the one
-before: the theme's kind, its classes (`class_name`, spaces between
-more), its own fields (`color=`, `radius=`... — 0 there is unset), its
-`style`. A state's colours replace the widget's while it's in it;
-unset, the widget's own shade (a hovered button a little lighter).
-Your own widgets: `st := ui.style_for(self, "my_widget", t)`, then
-`st.state(self.enabled, self.hovered, self.pressed, self.focused)`.
+Parts: on the theme as `"kind.part"` (a class's: `"kind.class.part"`),
+or in a widget's own style:
+
+```quirk
+app.theme.set_style("list_view.row", ui.Style(hover=ui.Style(background=grey), selected=ui.Style(background=blue)))
+app.theme.set_style("tree_view.sidebar.row", ui.Style(selected=ui.Style(background=green)))   // class "sidebar"
+table.style = ui.Style(parts={"header": ui.Style(background=dark)})
+```
+
+| Kind | Its parts |
+|---|---|
+| `label`, `button`, `checkbox`, `radio`, `slider`, `progress`, `tool_button` | — |
+| `text_input` | `placeholder` |
+| `text_area`, `scroll_view` | `scrollbar` |
+| `list_view` | `row`, `scrollbar`, `drop` |
+| `table` | `header`, `row`, `alt_row`, `cell`, `scrollbar` |
+| `tree_view` | `row`, `guide`, `detail`, `action`, `highlight`, `scrollbar` |
+| `tabs` | `tab`, `close` |
+| `menu` | `item`, `shortcut`, `separator`, `shadow` |
+| `menu_bar` | `title` |
+| `dropdown` | `arrow`, `list`, `row`, `shadow`, `scrollbar` |
+| `date_picker` | `icon`, `calendar`, `weekday`, `day`, `shadow` |
+| `palette` | `row`, `detail`, `match`, `separator`, `shadow`, `scrollbar` (its field: `text_input.palette`) |
+| `split_view` | `divider` |
+| `toolbar`, `color_picker` | — / `marker` |
+| `status_bar` | `lead` |
+| `column`, `row`, `panel` | — (`background`, `border`, `radius`) |
+| `file_dialog` | `path`, `shadow` |
+| `title_bar` | — (and the kinds `title_bar.button`, `title_bar.close`) |
+| `tooltip` | — (the theme's only) |
+
+Each widget's doc says what its fields colour there. A widget's look is
+merged from, each over the one before: the theme's kind, its classes
+(`class_name`, spaces between more), its own fields (`color=`,
+`radius=`... — 0 there is unset), its `style`. A state's colours replace
+the widget's while it's in it; unset, the widget's own shade (a hovered
+button a little lighter). Your own widgets: `st := ui.style_for(self,
+"my_widget", t)`, `st.state(self.enabled, self.hovered, self.pressed,
+self.focused)` for the colours of the state it's in, and
+`ui.part_for(self, "my_widget", "row", t, st)` for a part's.
 
 ## Accessibility
 

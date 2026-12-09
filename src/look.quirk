@@ -2,8 +2,9 @@
 
 from typing.primitives.string use { String }
 from typing.collections.list use { List }
+use window
 from .theme use { Theme }
-from .style use { Style }
+from .style use { Style, _set_or }
 from .widget use { Widget }
 
 ---
@@ -40,6 +41,33 @@ define style_for(w: Widget, kind: String, t: Theme, own: Style = null) -> Style 
 }
 
 ---
+The Style of part `part` ("row") of widget `w` of `kind`, merged, each
+over the one before: the theme's "kind.part" ("list_view.row"), its
+classes' "kind.class.part", then `st`'s `parts` (st: the widget's
+resolved style, style_for — the theme's kind and class styles' parts and
+its own `style`'s are in it). Never null: a Style with nothing set when
+no one styles it.
+---
+define part_for(w: Widget, kind: String, part: String, t: Theme, st: Style) -> Style {
+    p := t.style(kind + "." + part)
+    if w.class_name != "" {
+        for c in w.class_name.split(" ") {
+            name := String(c).trim()
+            if name != "" {
+                cs := t.style(kind + "." + name + "." + part)
+                if cs != null { p = cs.over(p) }
+            }
+        }
+    }
+    if st != null {
+        mine := st.part(part)
+        if mine != null { p = mine.over(p) }
+    }
+    if p == null { return Style() }
+    return p
+}
+
+---
 Give `w` a style and / or a class and return it — for building trees
 inline: `ui.styled(ui.Label("NEW"), ui.Style(background=green, radius=8))`,
 `ui.styled(ui.Button("Delete"), class_name="danger")`.
@@ -48,4 +76,27 @@ define styled(w: Widget, style: Style = null, class_name: String = "") -> Widget
     if style != null { w.style = style }
     if class_name != "" { w.class_name = class_name }
     return w
+}
+
+// A list-like widget's box (ListView, Table, TreeView): its `background`
+// (the theme's input), then its edge — `border_color` (the theme's
+// border), `accent` while it has the focus.
+define _draw_frame(win: window.Window, w: Widget, t: Theme, st: Style, now: Style, fill: Int = -1) -> void {
+    win.rect(w.x, w.y, w.width, w.height, _set_or(now.background, _set_or(st.background, fill != -1 ? fill : t.input)))
+    edge := _set_or(st.border_color, t.border)
+    if w.focused { edge = _set_or(st.accent, t.accent) }
+    win.rect(w.x, w.y, w.width, w.height, _set_or(now.border_color, edge), fill=false)
+}
+
+// The row under the mouse (rows `rh` tall from y0, `top` the first shown,
+// `n` shown), or -1 — for a row's `hover` style.
+define _hover_row(win: window.Window, w: Widget, y0: Int, rh: Int, top: Int, n: Int) -> Int {
+    if not w.hovered or rh <= 0 { return -1 }
+    m := win.mouse()
+    mx: Int = m.0
+    my: Int = m.1
+    if mx < w.x or mx >= w.x + w.width or my < y0 { return -1 }
+    i := (my - y0) / rh
+    if i >= n { return -1 }
+    return top + i
 }

@@ -6,6 +6,8 @@ use window
 from .util use { _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { Widget, _focus_ring, _ink }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 // HSV (hue 0-359, saturation / value 0-100) <-> colour, in whole numbers.
 define hsv_to_color(h: Int, sat: Int, v: Int) -> Int {
@@ -71,7 +73,9 @@ Pick a colour: a square for saturation (left → right) and brightness
 (bottom → top), a strip for the hue, and a swatch with its hex code.
 Drag in either, or with the focus: Left / Right saturation, Up / Down
 brightness, Page Up / Page Down hue. `color` is the colour (a `window`
-colour Int); `on_change(color)` runs when it changes.
+colour Int); `on_change(color)` runs when it changes. Its style
+("color_picker"): `border_color` (around the square, the strip, the
+swatch), `color` the hex code; part "marker" (`color`: the hue strip's).
 ---
 struct ColorPicker : Widget {
     color: Int
@@ -204,7 +208,9 @@ struct ColorPicker : Widget {
             }
             i = i + 1
         }
-        win.rect(self.x, self.y, n * cell, n * cell, t.border, fill=false)
+        st := style_for(self, "color_picker", t)
+        edge := _set_or(st.border_color, t.border)
+        win.rect(self.x, self.y, n * cell, n * cell, edge, fill=false)
         // Marker on the square.
         mx := self.x + self.saturation * self.size / 100
         my := self.y + (100 - self.value) * self.size / 100
@@ -219,14 +225,14 @@ struct ColorPicker : Widget {
             win.rect(sx, self.y + k * seg_h, 16, seg_h, hsv_to_color(k * 360 / segs, 100, 100))
             k = k + 1
         }
-        win.rect(sx, self.y, 16, segs * seg_h, t.border, fill=false)
+        win.rect(sx, self.y, 16, segs * seg_h, edge, fill=false)
         hy := self.y + self.hue * self.size / 360
-        win.rect(sx - 2, hy - 1, 20, 3, t.text)
+        win.rect(sx - 2, hy - 1, 20, 3, _set_or(part_for(self, "color_picker", "marker", t, st).color, t.text))
         // Swatch + hex.
         by := self.y + self.size + 8
         win.rect(self.x, by, 3 * t.line(), t.line() + 4, self.color)
-        win.rect(self.x, by, 3 * t.line(), t.line() + 4, t.border, fill=false)
-        win.text(self.hex(), self.x + 3 * t.line() + t.char_w(), by + 2, _ink(self, t.text, t), scale=t.scale, font=t.font)
+        win.rect(self.x, by, 3 * t.line(), t.line() + 4, edge, fill=false)
+        win.text(self.hex(), self.x + 3 * t.line() + t.char_w(), by + 2, _ink(self, _set_or(st.color, t.text), t), scale=t.scale, font=t.font)
         if self.focused { _focus_ring(win, self, t) }
     }
 }

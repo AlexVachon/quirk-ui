@@ -86,7 +86,7 @@ from .util use { mix }
 from .theme use { Theme, dark, light }
 from .widget use { Widget, tooltip }
 from .style use { Style }
-from .look use { style_for, styled }
+from .look use { style_for, part_for, styled }
 from .layout use { Column, Row, Panel, Spacer }
 from .controls use { Label, Button, Checkbox, Slider, RadioGroup, ProgressBar }
 from .text_edit use { TextEdit }

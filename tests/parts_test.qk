@@ -1,0 +1,207 @@
+// ui 1.34.0: styles for the rest of the widgets — parts ("list_view.row",
+// "table.header"...), the selected state, classes on parts, containers,
+// the tooltip. Drawn headless; skipped (passes) without SDL2.
+use window
+use ui
+use test
+
+define new_app() -> ui.App {
+    return ui.App("parts test", 400, 300, headless=true)
+}
+
+// A colour as the window reads it back (no alpha).
+define rgb(code: String) -> Int {
+    return window.hex(code) % 16777216
+}
+
+define c(code: String) -> Int {
+    return window.hex(code)
+}
+
+// Parts merge by name; a part's own states too.
+define test_parts_merge() -> void {
+    base := ui.Style(parts={"row": ui.Style(color=1, hover=ui.Style(background=2)), "header": ui.Style(background=3)})
+    top := ui.Style(parts={"row": ui.Style(color=9)})
+    st := top.over(base)
+    test.assert_eq(st.part("row").color, 9)
+    test.assert_eq(st.part("row").hover.background, 2)
+    test.assert_eq(st.part("header").background, 3)
+    test.assert_true(st.part("nothing") == null)
+    test.assert_true(ui.Style().part("row") == null)
+}
+
+// Selected wins over hover; pressed and disabled over selected.
+define test_selected_state() -> void {
+    st := ui.Style(hover=ui.Style(background=1), selected=ui.Style(background=2), pressed=ui.Style(background=3))
+    test.assert_eq(st.state(true, true, false, false, true).background, 2)
+    test.assert_eq(st.state(true, true, true, false, true).background, 3)
+    test.assert_eq(st.state(true, true, false, false).background, 1)
+}
+
+// A part from the theme ("kind.part"), its class's ("kind.class.part"), the widget's own style's parts.
+define test_part_for_layers() -> void {
+    if not window.available() { return }
+    app := new_app()
+    t := app.theme
+    t.set_style("list_view.row", ui.Style(color=1, background=1))
+    t.set_style("list_view.side.row", ui.Style(background=2))
+    lv := ui.ListView(["a"])
+    test.assert_eq(ui.part_for(lv, "list_view", "row", t, ui.style_for(lv, "list_view", t)).background, 1)
+    lv.class_name = "side"
+    test.assert_eq(ui.part_for(lv, "list_view", "row", t, ui.style_for(lv, "list_view", t)).background, 2)
+    lv.style = ui.Style(parts={"row": ui.Style(background=3)})
+    row := ui.part_for(lv, "list_view", "row", t, ui.style_for(lv, "list_view", t))
+    test.assert_eq(row.background, 3)
+    test.assert_eq(row.color, 1)                      // (the kind's, under it)
+    test.assert_eq(ui.part_for(lv, "list_view", "none", t, null).background, -1)
+    app.close()
+}
+
+// A ListView's selected row and the row under the mouse.
+define test_list_rows() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("list_view.row", ui.Style(hover=ui.Style(background=c("#335577")), selected=ui.Style(background=c("#775533"))))
+    lv := ui.ListView(["one", "two", "three"], rows=3)
+    lv.selected = 0
+    app.root = ui.Column([lv])
+    app.layout()
+    rh := lv._row_h()
+    lv.hovered = true
+    app.win._mx = lv.x + 40
+    app.win._my = lv.y + 2 + rh + rh / 2           // (over "two")
+    app.draw()
+    test.assert_eq(app.win.pixel(lv.x + 4, lv.y + 2 + rh / 2), rgb("#775533"))
+    test.assert_eq(app.win.pixel(lv.x + 4, lv.y + 2 + rh + rh / 2), rgb("#335577"))
+    app.close()
+}
+
+// A Table's header and every other row.
+define test_table_parts() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("table", ui.Style(parts={"header": ui.Style(background=c("#204060")), "alt_row": ui.Style(background=c("#402020"))}))
+    tb := ui.Table(["Name"], [["a"], ["b"], ["c"]], visible_rows=3)
+    tb.selected = -1
+    app.root = ui.Column([tb])
+    app.layout()
+    app.draw()
+    rh := tb._row_h()
+    test.assert_eq(app.win.pixel(tb.x + tb.width - 8, tb.y + 4), rgb("#204060"))
+    test.assert_eq(app.win.pixel(tb.x + tb.width - 12, tb.y + 2 + rh + rh + rh / 2), rgb("#402020"))
+    app.close()
+}
+
+// A flat tree's selected row by its class.
+define test_tree_class_row() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("tree_view.sidebar.row", ui.Style(selected=ui.Style(background=c("#225522"))))
+    a := ui.TreeNode("a")
+    tree := ui.TreeView([a, ui.TreeNode("b")], flat=true, row_height=22, expand=true)
+    tree.class_name = "sidebar"
+    tree.selected = a
+    app.root = ui.Column([tree], padding=0)
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(tree.x + tree.width - 20, tree.y + 11), rgb("#225522"))
+    app.close()
+}
+
+// The open tab's colour.
+define test_tabs_selected() -> void {
+    if not window.available() { return }
+    app := new_app()
+    tabs := ui.Tabs(["One", "Two"], [ui.Label("1"), ui.Label("2")])
+    tabs.style = ui.Style(parts={"tab": ui.Style(selected=ui.Style(background=c("#553377")))})
+    app.root = ui.Column([tabs], padding=0)
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(tabs.x + 6, tabs.y + 10), rgb("#553377"))
+    app.close()
+}
+
+// A menu's lit item.
+define test_menu_item_hover() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("menu.item", ui.Style(hover=ui.Style(background=c("#118844"))))
+    m := ui.Menu([ui.MenuItem("Open"), ui.MenuItem("Save")])
+    app.root = ui.Column([ui.Label("x")])
+    app.layout()
+    m.open_at(50, 50)
+    m._hover = 0
+    app.draw()
+    test.assert_eq(app.win.pixel(56, 55), rgb("#118844"))
+    m.close()
+    app.close()
+}
+
+// A Panel styled: its background and corners; a plain Column draws nothing.
+define test_panel_style() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("panel", ui.Style(background=c("#203020")))
+    p := ui.Panel([ui.Label("in")])
+    col := ui.Column([ui.Label("plain")], padding=10)
+    app.root = ui.Column([p, col], padding=0)
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(p.x + 4, p.y + 4), rgb("#203020"))
+    test.assert_eq(app.win.pixel(p.x, p.y + 4), app.theme.border % 16777216)    // (still a 1 px border)
+    test.assert_eq(app.win.pixel(col.x + 2, col.y + 2), app.theme.background % 16777216)
+    row := ui.Row([ui.Label("r")], padding=6)
+    row.style = ui.Style(background=c("#301010"))
+    app.root = ui.Column([row], padding=0)
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(row.x + 2, row.y + 2), rgb("#301010"))
+    app.close()
+}
+
+// The status bar and its lead.
+define test_status_bar() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("status_bar", ui.Style(background=c("#003366"), parts={"lead": ui.Style(background=c("#660033"))}))
+    sb := ui.StatusBar(["Ready"])
+    sb.lead = "WSL"
+    app.root = ui.Column([ui.Label("x", expand=true), sb], padding=0)
+    app.layout()
+    app.draw()
+    test.assert_eq(app.win.pixel(sb.x + sb.width - 4, sb.y + sb.height / 2), rgb("#003366"))
+    test.assert_eq(app.win.pixel(sb.x + 2, sb.y + sb.height / 2), rgb("#660033"))
+    app.close()
+}
+
+// The tooltip, from the theme's "tooltip".
+define test_tooltip_style() -> void {
+    if not window.available() { return }
+    app := new_app()
+    app.theme.set_style("tooltip", ui.Style(background=c("#444400")))
+    app.root = ui.Column([ui.Label("x")])
+    app.layout()
+    app.draw()
+    app._mx = 20
+    app._my = 20
+    app._draw_tip("a tip")
+    test.assert_eq(app.win.pixel(20 + 12 + 3, 20 + 20 + 3), rgb("#444400"))
+    app.close()
+}
+
+// A split view's divider.
+define test_split_divider() -> void {
+    if not window.available() { return }
+    app := new_app()
+    sv := ui.SplitView(ui.Label("a"), ui.Label("b"))
+    sv.style = ui.Style(parts={"divider": ui.Style(color=c("#aa00aa"))})
+    app.root = ui.Column([sv], padding=0)
+    app.layout()
+    app.draw()
+    found := false
+    for xx in sv.x..sv.x + sv.width {
+        if app.win.pixel(xx, sv.y + sv.height / 2) == rgb("#aa00aa") { found = true }
+    }
+    test.assert_true(found)
+    app.close()
+}

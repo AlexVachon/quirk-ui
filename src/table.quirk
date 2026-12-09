@@ -9,6 +9,8 @@ from .widget use { Widget, _clip_pop, _clip_push, _ink }
 from .text_input use { TextInput }
 from .list_view use { _draw_entry }
 from .access use { AccessNode, _entry_text }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for, _draw_frame, _hover_row }
 
 ---
 Rows of values under column headers: `ui.Table(["Name", "Size"], rows)`,
@@ -20,6 +22,11 @@ With `editable=true` a cell can be changed in place: Left / Right pick
 the column, Enter / F2 or a double-click edit it, Enter saves, Escape
 cancels. The new value goes into `rows` (an Int column stays an Int when
 the text is a number) and `on_edit(index, column, value)` runs.
+Its style ("table"): `background`, `border_color` (`accent` while
+focused), `color` its text; parts "header" (`background`, `color`,
+`border_color` its lines), "row" (`hover`, `selected`: the chosen row),
+"alt_row" (`background`: every other row's), "cell" (`border_color`: the
+cell being picked when editable), "scrollbar" (`color`).
 ---
 struct Table : Widget {
     columns: List
@@ -396,10 +403,12 @@ struct Table : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        win.rect(self.x, self.y, self.width, self.height, t.input)
-        border := t.border
-        if self.focused { border = t.accent }
-        win.rect(self.x, self.y, self.width, self.height, border, fill=false)
+        st := style_for(self, "table", t)
+        _draw_frame(win, self, t, st, st.state(self.enabled, self.hovered, self.pressed, self.focused))
+        head := part_for(self, "table", "header", t, st)
+        row := part_for(self, "table", "row", t, st)
+        alt := part_for(self, "table", "alt_row", t, st)
+        text_ink := _set_or(st.color, t.text)
         ws := self._col_widths(t)
         self._last_w = ws
         rh := self._row_h()
@@ -410,7 +419,8 @@ struct Table : Widget {
         _clip_push(win, self.x + 1, self.y + 1, self.width - 2, self.height - 2)
         // Header.
         hy := self.y + 2
-        win.rect(self.x + 2, hy, self.width - 4, rh, t.surface)
+        win.rect(self.x + 2, hy, self.width - 4, rh, _set_or(head.background, t.surface))
+        lines := _set_or(head.border_color, t.border)
         x := self.x + 2
         c := 0
         while c < self.columns.length() {
@@ -419,31 +429,37 @@ struct Table : Widget {
             if c == self.sort_column {
                 if self.sort_descending { label = label + " v" } else { label = label + " ^" }
             }
-            win.text(label, x + t.char_w(), hy + (rh - t.line()) / 2, t.text, scale=t.scale, font=t.font)
-            if c > 0 { win.rect(x, hy + 4, 1, rh - 8, t.border) }
+            win.text(label, x + t.char_w(), hy + (rh - t.line()) / 2, _set_or(head.color, text_ink), scale=t.scale, font=t.font)
+            if c > 0 { win.rect(x, hy + 4, 1, rh - 8, lines) }
             x = x + w
             c = c + 1
         }
-        win.rect(self.x + 2, hy + rh - 1, self.width - 4, 1, t.border)
+        win.rect(self.x + 2, hy + rh - 1, self.width - 4, 1, lines)
         // Rows.
+        over := _hover_row(win, self, hy + rh, rh, self._top, shown)
         p := self._top
         while p < order.length() and p < self._top + shown {
             ri: Int = order[p]
             ry := hy + rh + (p - self._top) * rh
-            ink := t.text
+            now := row.state(self.enabled, p == over, false, self.focused, ri == self.selected)
+            ink := _set_or(row.color, text_ink)
+            fill := row.background
             if ri == self.selected {
-                win.rect(self.x + 2, ry, self.width - 4, rh, _ink(self, t.accent, t))
+                fill = _ink(self, _set_or(st.accent, t.accent), t)
                 ink = t.accent_text
             } elif (p - self._top) % 2 == 1 {
-                win.rect(self.x + 2, ry, self.width - 4, rh, mix(t.input, t.surface, 50))
+                fill = _set_or(alt.background, mix(_set_or(st.background, t.input), t.surface, 50))
             }
+            fill = _set_or(now.background, fill)
+            if fill != -1 { win.rect(self.x + 2, ry, self.width - 4, rh, fill) }
+            if now.color != -1 { ink = now.color }
             x = self.x + 2
             c = 0
             while c < self.columns.length() {
                 w: Int = ws[c]
                 rowl: List = self.rows[ri]
                 if c < rowl.length() {
-                    _draw_entry(win, t, rowl[c], x + t.char_w(), ry, rh, w - 2 * t.char_w(), _ink(self, ink, t))
+                    _draw_entry(win, t, rowl[c], x + t.char_w(), ry, rh, w - 2 * t.char_w(), now.color != -1 ? ink : _ink(self, ink, t))
                 }
                 x = x + w
                 c = c + 1
@@ -457,7 +473,7 @@ struct Table : Widget {
                 sy: Int = sel[1]
                 sw: Int = sel[2]
                 shh: Int = sel[3]
-                win.rect(sx, sy, sw, shh, t.accent_text, fill=false)
+                win.rect(sx, sy, sw, shh, _set_or(part_for(self, "table", "cell", t, st).border_color, t.accent_text), fill=false)
             }
         }
         if self.editing() {
@@ -481,7 +497,7 @@ struct Table : Widget {
             track := self.height - rh - 4
             bar := _max(8, track * shown / order.length())
             by := self.y + 2 + rh + (track - bar) * self._top / _max(1, most)
-            win.rect(self.x + self.width - 5, by, 3, bar, t.muted)
+            win.rect(self.x + self.width - 5, by, 3, bar, _set_or(part_for(self, "table", "scrollbar", t, st).color, t.muted))
         }
     }
 }

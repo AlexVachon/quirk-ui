@@ -6,12 +6,16 @@ use window
 from .util use { _clamp, _max, _min }
 from .theme use { Theme }
 from .widget use { Widget, _clip_pop, _clip_push }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 Two widgets side by side (or stacked: `vertical=true`) with a divider
 you drag to share the space. `ratio` is the first pane's share in
 percent; `min_size` the smallest a pane gets (pixels). It takes its
-container's free space (`expand`) unless told otherwise.
+container's free space (`expand`) unless told otherwise. Its style
+("split_view"): part "divider" (`color`; `hover`: under the mouse or
+dragged — the accent unless set).
 ---
 struct SplitView : Widget {
     first: Widget
@@ -127,8 +131,10 @@ struct SplitView : Widget {
         if self.second.visible { self.second.draw(win, t) }
         _clip_pop(win)
         a := self._first_px()
-        bar := t.border
-        if self._drag or self.hovered { bar = t.accent }
+        div := part_for(self, "split_view", "divider", t, style_for(self, "split_view", t))
+        now := div.state(true, self._drag or self.hovered, self._drag, false)
+        bar := _set_or(div.color, t.border)
+        if self._drag or self.hovered { bar = _set_or(now.color, _set_or(div.accent, t.accent)) }
         if self.vertical {
             win.rect(self.x, self.y + a + self._bar() / 2 - 1, self.width, 2, bar)
         } else {

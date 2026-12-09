@@ -7,6 +7,7 @@ use fs
 use sys
 from .util use { mix, _a11y_counter, _clamp, _clips, _max, _popups }
 from .theme use { dark, Theme }
+from .style use { Style, _set_or }
 from .widget use { Widget, _focused_in }
 from .layout use { Column }
 from .menus use { Menu, MenuBar, MenuItem, _all_menu_bars }
@@ -1201,9 +1202,11 @@ struct App {
         tx := _clamp(self._mx + 12, 0, _max(0, self.win.width() - tw))
         ty := self._my + 20
         if ty + th > self.win.height() { ty = _max(0, self._my - th - 4) }
-        self.win.rect(tx, ty, tw, th, mix(t.surface, t.text, 12))
-        self.win.rect(tx, ty, tw, th, t.border, fill=false)
-        self.win.text(text, tx + 6, ty + 4, t.text, scale=t.scale, font=t.font)
+        st := t.style("tooltip")                       // (the theme's "tooltip": background, border_color, color)
+        if st == null { st = Style() }
+        self.win.rect(tx, ty, tw, th, _set_or(st.background, mix(t.surface, t.text, 12)))
+        self.win.rect(tx, ty, tw, th, _set_or(st.border_color, t.border), fill=false)
+        self.win.text(text, tx + 6, ty + 4, _set_or(st.color, t.text), scale=t.scale, font=t.font)
     }
 
     --- Run until the window closes, about `fps` frames a second. ---

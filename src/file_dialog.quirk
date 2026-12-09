@@ -11,6 +11,8 @@ from .controls use { Button }
 from .text_input use { TextInput }
 from .list_view use { ListView }
 from .app use { _close_popups }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 A window-sized dialog to pick a file (`mode="open"`), a name to save as
@@ -20,6 +22,10 @@ A window-sized dialog to pick a file (`mode="open"`), a name to save as
 when it's dismissed. Double-click or Enter opens a folder or picks a
 file; Backspace goes up a folder; Tab moves between the list and the
 name field; Escape cancels. While it's open it takes all input.
+Its style ("file_dialog"): `background`, `border_color`, `color` its
+title; parts "path" (`color`: the folder shown), "shadow" (`background`).
+Its list, field and buttons are a ListView, a TextInput and Buttons
+(their own kinds' styles).
 ---
 struct FileDialog : Widget {
     mode: String
@@ -278,11 +284,12 @@ struct FileDialog : Widget {
         y := self._py
         w := self._pw
         h := self._ph
-        win.rect(x + 4, y + 4, w, h, mix(t.background, window.black(), 50))
-        win.rect(x, y, w, h, t.surface)
-        win.rect(x, y, w, h, t.border, fill=false)
+        st := style_for(self, "file_dialog", t)
+        win.rect(x + 4, y + 4, w, h, _set_or(part_for(self, "file_dialog", "shadow", t, st).background, mix(t.background, window.black(), 50)))
+        win.rect(x, y, w, h, _set_or(st.background, t.surface))
+        win.rect(x, y, w, h, _set_or(st.border_color, t.border), fill=false)
         lh := t.line()
-        win.text(self.title, x + 12, y + 10, t.text, scale=t.scale, font=t.font)
+        win.text(self.title, x + 12, y + 10, _set_or(st.color, t.text), scale=t.scale, font=t.font)
         shown_dir := self.dir
         // Too long: keep the end ("...quirk/packages").
         if t.text_w(shown_dir) > w - 24 {
@@ -290,7 +297,7 @@ struct FileDialog : Widget {
             while cut < shown_dir.length() and t.text_w("..." + shown_dir.substring(cut, shown_dir.length())) > w - 24 { cut = cut + 1 }
             shown_dir = "..." + shown_dir.substring(cut, shown_dir.length())
         }
-        win.text(shown_dir, x + 12, y + 10 + lh + 4, t.muted, scale=t.scale, font=t.font)
+        win.text(shown_dir, x + 12, y + 10 + lh + 4, _set_or(part_for(self, "file_dialog", "path", t, st).color, t.muted), scale=t.scale, font=t.font)
         top := y + 10 + 2 * lh + 14
         bottom := y + h - 12 - (lh + 12)          // the buttons row
         if self.mode == "save" { bottom = bottom - (lh + 12) - 8 }

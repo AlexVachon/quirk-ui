@@ -8,6 +8,8 @@ from .theme use { Theme }
 from .widget use { Widget }
 from .app use { _close_popups }
 from .access use { AccessNode }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 One entry of a `ui.Menu`: `text`, `on_click` (no arguments), an optional
@@ -65,7 +67,10 @@ struct MenuItem {
 A list of `ui.MenuItem`s that pops up: under a `ui.MenuBar` title, or
 where the user right-clicks a widget whose `context_menu` it is
 (`menu.open_at(x, y)` from code). Click an item, or Up / Down and Enter;
-Escape closes it.
+Escape closes it. Its style ("menu"): `background`, `border_color`;
+parts "item" (`color`, `hover`: the lit one — the accent unless set —,
+`disabled`), "shortcut" (`color`, `hover`), "separator" (`color`),
+"shadow" (`background`).
 ---
 struct Menu : Widget {
     items: List
@@ -253,29 +258,41 @@ struct Menu : Widget {
         // Keep it on screen.
         if self._px + self._pw > win.width() { self._px = _max(0, win.width() - self._pw) }
         if self._py + self._ph > win.height() { self._py = _max(0, self._py - self._ph) }
-        win.rect(self._px + 3, self._py + 3, self._pw, self._ph, mix(t.background, window.black(), 45))
-        win.rect(self._px, self._py, self._pw, self._ph, t.surface)
-        win.rect(self._px, self._py, self._pw, self._ph, t.border, fill=false)
+        st := style_for(self, "menu", t)
+        item := part_for(self, "menu", "item", t, st)
+        keys := part_for(self, "menu", "shortcut", t, st)
+        surface := _set_or(st.background, t.surface)
+        win.rect(self._px + 3, self._py + 3, self._pw, self._ph,
+                 _set_or(part_for(self, "menu", "shadow", t, st).background, mix(t.background, window.black(), 45)))
+        win.rect(self._px, self._py, self._pw, self._ph, surface)
+        win.rect(self._px, self._py, self._pw, self._ph, _set_or(st.border_color, t.border), fill=false)
+        line := _set_or(part_for(self, "menu", "separator", t, st).color, t.border)
         y := self._py + 2
         i = 0
         while i < self.items.length() {
             it := self._item(i)
             rh := self._row_h(i)
             if it.is_separator() {
-                win.rect(self._px + 6, y + rh / 2, self._pw - 12, 1, t.border)
+                win.rect(self._px + 6, y + rh / 2, self._pw - 12, 1, line)
             } else {
-                ink := t.text
-                if not it.enabled { ink = mix(t.text, t.surface, 55) }
+                now := item.state(it.enabled, i == self._hover, false, false)
+                ink := _set_or(item.color, _set_or(st.color, t.text))
+                if not it.enabled { ink = mix(ink, surface, 55) }
                 if i == self._hover {
-                    win.rect(self._px + 2, y, self._pw - 4, rh, t.accent)
+                    win.rect(self._px + 2, y, self._pw - 4, rh, _set_or(now.background, _set_or(st.accent, t.accent)))
                     ink = t.accent_text
+                } elif now.background != -1 {
+                    win.rect(self._px + 2, y, self._pw - 4, rh, now.background)
                 }
+                ink = _set_or(now.color, ink)
                 ty := y + (rh - t.line()) / 2
                 win.text(it.text, self._px + 2 * cw, ty, ink, scale=t.scale, font=t.font)
                 if it.shortcut.length() > 0 {
                     sw := t.text_w(it.shortcut)
-                    sink := t.muted
+                    know := keys.state(it.enabled, i == self._hover, false, false)
+                    sink := _set_or(keys.color, t.muted)
                     if i == self._hover { sink = t.accent_text }
+                    sink = _set_or(know.color, sink)
                     win.text(it.shortcut, self._px + self._pw - 2 * cw - sw, ty, sink, scale=t.scale, font=t.font)
                 }
             }
@@ -294,6 +311,10 @@ character's width), `spacing` between them, `radius` the corners of the
 hover / open highlight (0: square), `font_size`, `weight`, `text_color`,
 `hover_color` / `open_color` of the highlight (-1: the theme's):
 `ui.MenuBar(titles, menus, flat=true, radius=6, padding=10, spacing=2)`.
+Its style ("menu_bar"): `background`, `border_color` (its bottom line;
+not flat), `color` the titles; part "title" (`hover`, `selected`: the
+open one — their `background` and `color`). `text_color`, `hover_color`
+and `open_color` are its own fields in it.
 ---
 struct MenuBar : Widget {
     titles: List
@@ -464,9 +485,14 @@ struct MenuBar : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
+        mine := Style(hover=self.hover_color != -1 ? Style(background=self.hover_color) : null,
+                      selected=self.open_color != -1 ? Style(background=self.open_color) : null)
+        st := style_for(self, "menu_bar", t, Style(color=self.text_color, weight=self.weight, parts={"title": mine}))
+        head := part_for(self, "menu_bar", "title", t, st)
+        surface := _set_or(st.background, t.surface)
         if not self.flat {
-            win.rect(self.x, self.y, self.width, self.height, t.surface)
-            win.rect(self.x, self.y + self.height - 1, self.width, 1, t.border)
+            win.rect(self.x, self.y, self.width, self.height, surface)
+            win.rect(self.x, self.y + self.height - 1, self.width, 1, _set_or(st.border_color, t.border))
         }
         hover := -1
         if self.flat and self.hovered and self._xs.length() > 0 {
@@ -482,22 +508,24 @@ struct MenuBar : Widget {
         while i < self.titles.length() {
             title := self.titles[i].str()
             w := self._title_w(t, title)
-            ink := self.text_color != -1 ? self.text_color : t.text
+            now := head.state(self.enabled, i == hover, false, false, i == self._open)
+            ink := _set_or(head.color, _set_or(st.color, t.text))
             box := -1
             if self.flat {
                 if i == self._open {
-                    box = self.open_color != -1 ? self.open_color : mix(t.surface, t.text, 18)
+                    box = _set_or(now.background, mix(surface, t.text, 18))
                 } elif i == hover {
-                    box = self.hover_color != -1 ? self.hover_color : mix(t.surface, t.text, 10)
+                    box = _set_or(now.background, mix(surface, t.text, 10))
                 }
                 if box != -1 { self._highlight(win, tx, self.y + 3, w, self.height - 6, box) }
             } elif i == self._open {
-                self._highlight(win, tx, self.y, w, self.height - 1, self.open_color != -1 ? self.open_color : t.accent)
-                if self.text_color == -1 { ink = t.accent_text }
-            } elif i == hover and self.hover_color != -1 {
-                self._highlight(win, tx, self.y, w, self.height - 1, self.hover_color)
+                self._highlight(win, tx, self.y, w, self.height - 1, _set_or(now.background, t.accent))
+                if st.color == -1 and head.color == -1 { ink = t.accent_text }
+            } elif i == hover and now.background != -1 {
+                self._highlight(win, tx, self.y, w, self.height - 1, now.background)
             }
-            t.draw_text(win, title, tx + pad, self.y + (self.height - lh) / 2, ink, weight=self.weight, size=self.font_size)
+            ink = _set_or(now.color, ink)
+            t.draw_text(win, title, tx + pad, self.y + (self.height - lh) / 2, ink, weight=st.weight, size=self.font_size)
             starts.append(tx)
             tx = tx + w
             // (Half the gap to each title beside it: the mouse is always on one.)

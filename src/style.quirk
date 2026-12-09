@@ -1,6 +1,7 @@
-// ui: Style — how a widget looks, and how it looks hovered, pressed, focused, disabled
+// ui: Style — how a widget looks, and how it looks hovered, pressed, focused, selected, disabled
 
 from typing.primitives.string use { String }
+from typing.collections.list use { List }
 
 ---
 How a widget looks. Every field is unset by default (-1; "" for
@@ -13,11 +14,16 @@ How a widget looks. Every field is unset by default (-1; "" for
   `border_color`, `radius` (its corners), `padding` (around its content)
   `font_size`    — its text's size (needs Theme.use_family / use_inter)
   `weight`       — "medium", "semibold", "bold" (see Theme.set_weight)
-  `hover`, `pressed`, `focused`, `disabled` — a Style for that state:
-                   its colours (`background`, `color`, `accent`,
-                   `border_color`) replace the widget's own while it's in
-                   it. Unset there: the widget's own shade (a hovered
-                   button a little lighter).
+  `hover`, `pressed`, `focused`, `selected`, `disabled` — a Style for
+                   that state: its colours (`background`, `color`,
+                   `accent`, `border_color`) replace the widget's own
+                   while it's in it. Unset there: the widget's own shade
+                   (a hovered button a little lighter). `selected` is for
+                   parts that can be: a list's chosen row, the open tab.
+  `parts`        — name → Style for the pieces of a widget: a list's
+                   "row", a table's "header", a "scrollbar" (each
+                   widget's doc names its parts); also set on the theme
+                   as "list_view.row".
 `ui.Button("Delete", style=ui.Style(background=red, radius=6, hover=ui.Style(background=dark_red)))`;
 for every widget of a kind, `theme.set_style("button", ...)` (see Theme.set_style).
 ---
@@ -34,11 +40,14 @@ struct Style {
     hover: Style
     pressed: Style
     focused: Style
+    selected: Style
     disabled: Style
+    parts: Map               // a part's name ("row") → its Style (null: none)
 
     define __init(self, background: Int = -1, color: Int = -1, accent: Int = -1, border: Int = -1, border_color: Int = -1,
                   radius: Int = -1, padding: Int = -1, font_size: Int = -1, weight: String = "",
-                  hover: Style = null, pressed: Style = null, focused: Style = null, disabled: Style = null) -> void {
+                  hover: Style = null, pressed: Style = null, focused: Style = null, disabled: Style = null,
+                  selected: Style = null, parts: Map = null) -> void {
         self.background = background
         self.color = color
         self.accent = accent
@@ -51,7 +60,9 @@ struct Style {
         self.hover = hover
         self.pressed = pressed
         self.focused = focused
+        self.selected = selected
         self.disabled = disabled
+        self.parts = parts
     }
 
     --- This style over `base`: its own fields where they're set, else base's (each state's too). ---
@@ -64,19 +75,30 @@ struct Style {
         out.hover = _over(self.hover, base.hover)
         out.pressed = _over(self.pressed, base.pressed)
         out.focused = _over(self.focused, base.focused)
+        out.selected = _over(self.selected, base.selected)
         out.disabled = _over(self.disabled, base.disabled)
+        out.parts = _over_parts(self.parts, base.parts)
         return out
     }
 
+    --- The Style of its part `name` ("row"), or null. ---
+    define part(self, name: String) -> Style {
+        if self.parts == null or not self.parts.has(name) { return null }
+        p: Style = self.parts[name]
+        return p
+    }
+
     ---
-    The colours of the state a widget is in: its `focused`, then `hover`,
-    `pressed` and `disabled` over it (each wins over the one before). A
-    Style with nothing set when it's in none of them.
+    The colours of the state a widget (or a part) is in: its `focused`,
+    then `hover`, `selected`, `pressed` and `disabled` over it (each wins
+    over the one before). A Style with nothing set when it's in none of
+    them.
     ---
-    define state(self, enabled: Bool, hovered: Bool, pressed: Bool, focused: Bool) -> Style {
+    define state(self, enabled: Bool, hovered: Bool, pressed: Bool, focused: Bool, selected: Bool = false) -> Style {
         out: Style = null
         if focused { out = _over(self.focused, out) }
         if hovered { out = _over(self.hover, out) }
+        if selected { out = _over(self.selected, out) }
         if pressed { out = _over(self.pressed, out) }
         if not enabled { out = _over(self.disabled, out) }
         if out == null { return Style() }
@@ -93,4 +115,20 @@ define _set_or(v: Int, fallback: Int) -> Int {
 define _over(top: Style, base: Style) -> Style {
     if top == null { return base }
     return top.over(base)
+}
+
+// Parts merged by name: `top`'s over `base`'s.
+define _over_parts(top: Map, base: Map) -> Map {
+    if top == null { return base }
+    if base == null { return top }
+    out := {}
+    for k in base.keys() { out[String(k)] = base[String(k)] }
+    for k in top.keys() {
+        name := String(k)
+        mine: Style = top[name]
+        theirs: Style = null
+        if out.has(name) { theirs = out[name] }
+        out[name] = _over(mine, theirs)
+    }
+    return out
 }

@@ -9,11 +9,16 @@ from .widget use { tooltip, Widget, _focus_ring, _ink }
 from .layout use { Row }
 from .access use { AccessNode }
 from .icons use { has_icon, draw_icon }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 A button for a `ui.Toolbar`: an `icon` (an image file — PNG, JPEG, BMP,
 GIF, TGA — drawn 16x16 times the theme scale) and / or `text`, plus a
 `tooltip`. `on_click` like a Button. `ui.ToolButton("-")` is a separator.
+Its style ("tool_button"): `background` (none unless set), `color` its
+text and drawn icon, `hover` / `pressed` / `disabled`, `border_color`
+(a separator's line).
 ---
 struct ToolButton : Widget {
     text: String
@@ -96,15 +101,21 @@ struct ToolButton : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
+        st := style_for(self, "tool_button", t)
         if self.is_separator() {
-            win.rect(self.x + 4, self.y + 4, 1, self.height - 8, t.border)
+            win.rect(self.x + 4, self.y + 4, 1, self.height - 8, _set_or(st.border_color, t.border))
             return
         }
+        now := st.state(self.enabled, self.hovered, self.pressed, self.focused)
+        fill := st.background
         if self.pressed {
-            win.rect(self.x, self.y, self.width, self.height, mix(t.surface, window.black(), 20))
+            fill = mix(t.surface, window.black(), 20)
         } elif self.hovered and self.enabled {
-            win.rect(self.x, self.y, self.width, self.height, mix(t.surface, t.text, 12))
+            fill = mix(t.surface, t.text, 12)
         }
+        fill = _set_or(now.background, fill)
+        if fill != -1 { win.rect(self.x, self.y, self.width, self.height, fill) }
+        ink := now.color != -1 ? now.color : _ink(self, _set_or(st.color, t.text), t)
         x := self.x + 6
         if self.icon.length() > 0 {
             if self._img == null and not self._img_failed and not has_icon(self.icon) {
@@ -117,7 +128,7 @@ struct ToolButton : Widget {
             sz := self._icon_size(t)
             iy := self.y + (self.height - sz) / 2
             if has_icon(self.icon) {
-                draw_icon(win, self.icon, x + sz / 2, iy + sz / 2, sz, _ink(self, t.text, t))
+                draw_icon(win, self.icon, x + sz / 2, iy + sz / 2, sz, ink)
             } elif self._img != null {
                 alpha := 255
                 if not self.enabled { alpha = 90 }
@@ -128,7 +139,7 @@ struct ToolButton : Widget {
             x = x + sz + t.char_w() / 2
         }
         if self.text.length() > 0 {
-            win.text(self.text, x, self.y + (self.height - t.line()) / 2, _ink(self, t.text, t), scale=t.scale, font=t.font)
+            win.text(self.text, x, self.y + (self.height - t.line()) / 2, ink, scale=t.scale, font=t.font)
         }
         if self.focused { _focus_ring(win, self, t) }
     }
@@ -136,6 +147,7 @@ struct ToolButton : Widget {
 
 ---
 A row of `ui.ToolButton`s on a raised strip, usually under the menu bar.
+Its style ("toolbar"): `background`, `border_color` (its bottom line).
 ---
 struct Toolbar : Row {
     define __init(self, buttons: List) -> void {
@@ -147,8 +159,9 @@ struct Toolbar : Row {
 
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        win.rect(self.x, self.y, self.width, self.height, t.surface)
-        win.rect(self.x, self.y + self.height - 1, self.width, 1, t.border)
+        st := style_for(self, "toolbar", t)
+        win.rect(self.x, self.y, self.width, self.height, _set_or(st.background, t.surface))
+        win.rect(self.x, self.y + self.height - 1, self.width, 1, _set_or(st.border_color, t.border))
         for c in self._kids {
             w: Widget = c
             if w.visible { w.draw(win, t) }
@@ -162,6 +175,9 @@ A strip of text sections along the bottom of a window:
 free space; the others are right-aligned. `set(i, text)` changes one.
 `lead`: a coloured item at the left edge, a button (`on_lead()` on a
 click, `lead_tip` its tooltip) — VS Code's remote indicator.
+Its style ("status_bar"): `background`, `color` the sections,
+`border_color` its top line and the lines between; part "lead"
+(`background` — the accent unless set —, `color`, `hover`).
 ---
 struct StatusBar : Widget {
     sections: List
@@ -242,32 +258,40 @@ struct StatusBar : Widget {
     }
 
     define draw(self, win: window.Window, t: Theme) -> void {
-        win.rect(self.x, self.y, self.width, self.height, t.surface)
-        win.rect(self.x, self.y, self.width, 1, t.border)
+        st := style_for(self, "status_bar", t)
+        lines := _set_or(st.border_color, t.border)
+        ink := _set_or(st.color, t.muted)
+        win.rect(self.x, self.y, self.width, self.height, _set_or(st.background, t.surface))
+        win.rect(self.x, self.y, self.width, 1, lines)
         ty := self.y + (self.height - t.line()) / 2
         self._lead_w = self._lead_width(t)
         lx := self.x
         if self._lead_w > 0 {
-            bg := t.accent
+            lead := part_for(self, "status_bar", "lead", t, st)
+            on := false
             if self.hovered {
                 m := win.mouse()
-                if self._on_lead(m.0, m.1) { bg = mix(t.accent, t.accent_text, 15) }
+                on = self._on_lead(m.0, m.1)
             }
-            win.rect(self.x, self.y, self._lead_w, self.height, bg)
-            win.text(self.lead, self.x + t.char_w(), ty, t.accent_text, scale=t.scale, font=t.font)
+            now := lead.state(true, on, false, false)
+            base := _set_or(lead.background, t.accent)
+            lead_ink := _set_or(lead.color, t.accent_text)
+            bg := on ? mix(base, lead_ink, 15) : base
+            win.rect(self.x, self.y, self._lead_w, self.height, _set_or(now.background, bg))
+            win.text(self.lead, self.x + t.char_w(), ty, _set_or(now.color, lead_ink), scale=t.scale, font=t.font)
             lx = self.x + self._lead_w
         }
         if self.sections.length() == 0 { return }
-        win.text(self.get(0), lx + t.char_w(), ty, t.muted, scale=t.scale, font=t.font)
+        win.text(self.get(0), lx + t.char_w(), ty, ink, scale=t.scale, font=t.font)
         rx := self.x + self.width - t.char_w()
         i := self.sections.length() - 1
         while i >= 1 {
             text := self.get(i)
             tw := t.text_w(text)
             rx = rx - tw
-            win.text(text, rx, ty, t.muted, scale=t.scale, font=t.font)
+            win.text(text, rx, ty, ink, scale=t.scale, font=t.font)
             rx = rx - t.char_w()
-            win.rect(rx, self.y + 4, 1, self.height - 8, t.border)
+            win.rect(rx, self.y + 4, 1, self.height - 8, lines)
             rx = rx - t.char_w()
             i = i - 1
         }

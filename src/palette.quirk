@@ -8,6 +8,8 @@ from .theme use { Theme }
 from .widget use { Widget }
 from .text_input use { TextInput }
 from .app use { _close_popups }
+from .style use { Style, _set_or }
+from .look use { style_for, part_for }
 
 ---
 A row of a `Palette`: its `label`, a muted `detail` after it (a file's
@@ -51,6 +53,13 @@ click runs `on_pick(item)`, Escape or a click outside closes it
     p := ui.Palette(on_query=fn(q) { return rows_for(q) }, on_pick=fn(it) { run(it) },
                     placeholder="Type a command")
     p.show()        // e.g. from Ctrl+Shift+P
+
+Its style ("palette"): `background`, `border_color`, `color` the rows'
+text; parts "row" (`selected`'s `background`), "detail" (`color`: a
+row's detail and hint, the empty text), "match" (`color`: the typed
+letters in a row), "separator" (`color`), "shadow" (`background`),
+"scrollbar" (`color`). Its field is a TextInput with the class
+"palette" ("text_input.palette").
 ---
 struct Palette : Widget {
     placeholder: String
@@ -85,7 +94,7 @@ struct Palette : Widget {
         self.items = []
         self.selected = -1
         self.is_open = false
-        self.input = TextInput("", placeholder=placeholder, columns=40)
+        self.input = TextInput("", placeholder=placeholder, columns=40, class_name="palette")
         self._top = 0
         self._px = 0
         self._py = 0
@@ -304,20 +313,27 @@ struct Palette : Widget {
         x := self._px
         y := self._py
         w := self._pw
-        win.rect(x + 3, y + 4, w, self._ph, mix(t.background, window.black(), 55))
-        win.rect(x, y, w, self._ph, t.surface)
-        win.rect(x, y, w, self._ph, t.border, fill=false)
+        st := style_for(self, "palette", t)
+        surface := _set_or(st.background, t.surface)
+        text_ink := _set_or(st.color, t.text)
+        dim := _set_or(part_for(self, "palette", "detail", t, st).color, t.muted)
+        win.rect(x + 3, y + 4, w, self._ph, _set_or(part_for(self, "palette", "shadow", t, st).background, mix(t.background, window.black(), 55)))
+        win.rect(x, y, w, self._ph, surface)
+        win.rect(x, y, w, self._ph, _set_or(st.border_color, t.border), fill=false)
         self.input.measure(t)
         self.input.focused = true
         self.input.place(x + 8, y + 8, w - 16, lh + 12)
         self.input.draw(win, t)
         self._ly = y + 8 + lh + 12 + 8
         if n == 0 {
-            win.text(self.empty_text, x + 2 * cw, self._ly + (self._rh - lh) / 2, t.muted, scale=t.scale, font=t.font)
+            win.text(self.empty_text, x + 2 * cw, self._ly + (self._rh - lh) / 2, dim, scale=t.scale, font=t.font)
             return
         }
-        hi := mix(t.accent, t.text, 35)
-        sel_bg := mix(t.accent, t.surface, 60)
+        accent := _set_or(st.accent, t.accent)
+        hi := _set_or(part_for(self, "palette", "match", t, st).color, mix(accent, t.text, 35))
+        row := part_for(self, "palette", "row", t, st)
+        sel_bg := row.selected != null ? _set_or(row.selected.background, mix(accent, surface, 60)) : mix(accent, surface, 60)
+        line := _set_or(part_for(self, "palette", "separator", t, st).color, t.border)
         i := self._top
         ry := self._ly
         while i < n and i < self._top + shown {
@@ -328,23 +344,23 @@ struct Palette : Widget {
             right := x + w - 2 * cw
             if v != null and type(v) == "PaletteItem" {
                 it: PaletteItem = v
-                if it.separator and i > self._top { win.rect(x + 4, ry, w - 8, 1, t.border) }
+                if it.separator and i > self._top { win.rect(x + 4, ry, w - 8, 1, line) }
                 if it.hint.length() > 0 {
                     hw := t.text_w(it.hint)
                     right = right - hw
-                    win.text(it.hint, right, ty, t.muted, scale=t.scale, font=t.font)
+                    win.text(it.hint, right, ty, dim, scale=t.scale, font=t.font)
                     right = right - 2 * cw
                 }
                 label := t.fit(it.label, right - lx)
-                lw := self._marked(win, t, label, it.marks, lx, ty, t.text, hi)
+                lw := self._marked(win, t, label, it.marks, lx, ty, text_ink, hi)
                 if it.detail.length() > 0 and lx + lw + 2 * cw < right {
                     dx := lx + lw + cw
                     detail := t.fit(it.detail, right - dx)
-                    self._marked(win, t, detail, it.detail_marks, dx, ty, t.muted, hi)
+                    self._marked(win, t, detail, it.detail_marks, dx, ty, dim, hi)
                 }
             } else {
                 label := v == null ? "None" : v.str()
-                win.text(t.fit(label, right - lx), lx, ty, t.text, scale=t.scale, font=t.font)
+                win.text(t.fit(label, right - lx), lx, ty, text_ink, scale=t.scale, font=t.font)
             }
             ry = ry + self._rh
             i = i + 1
@@ -354,7 +370,7 @@ struct Palette : Widget {
             track := shown * self._rh
             th := _max(12, track * shown / n)
             ty := self._ly + (track - th) * self._top / _max(1, n - shown)
-            win.rect(x + w - 6, ty, 3, th, mix(t.muted, t.surface, 40))
+            win.rect(x + w - 6, ty, 3, th, _set_or(part_for(self, "palette", "scrollbar", t, st).color, mix(t.muted, surface, 40)))
         }
     }
 }

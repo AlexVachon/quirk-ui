@@ -8,7 +8,7 @@ from .theme use { Theme }
 from .widget use { draw_box, _clip_pop, _clip_push, _ink, _sel_color }
 from .text_edit use { TextEdit }
 from .style use { Style, _set_or }
-from .look use { style_for }
+from .look use { style_for, part_for }
 
 ---
 A one-line text field. Type when it has the focus (click it or Tab to
@@ -16,7 +16,8 @@ it); editing, selection and copy / paste as described for `TextEdit`.
 `on_change(text)` runs on every edit, `on_submit(text)` on Enter.
 `columns` sets its width in characters. Its style ("text_input"):
 `background` its inside, `color` the text, `border` (1 unless set) and
-`border_color` its edge, `accent` the edge while it has the focus.
+`border_color` its edge, `accent` the edge while it has the focus; part
+"placeholder" (`color`).
 ---
 struct TextInput : TextEdit {
     placeholder: String
@@ -119,7 +120,8 @@ struct TextInput : TextEdit {
         if n == 0 {
             // (Focused too, behind the cursor: a palette's field always is.)
             if self.placeholder.length() > 0 {
-                win.text(t.fit(self.placeholder, avail), self.x + 8, ty, t.muted, scale=t.scale, font=t.font)
+                win.text(t.fit(self.placeholder, avail), self.x + 8, ty, _set_or(part_for(self, "text_input", "placeholder", t, st).color, t.muted),
+                         scale=t.scale, font=t.font)
             }
         } else {
             if self.has_selection() {
