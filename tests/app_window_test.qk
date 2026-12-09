@@ -1,0 +1,45 @@
+// ui 1.36.0: App's window options — size limits, full screen, icon — and
+// the window reached through app.win. Headless; skipped (passes) without
+// SDL2.
+use window
+use ui
+use test
+
+define test_app_size_limits() -> void {
+    if not window.available() { return }
+    app := ui.App("limits", 200, 100, headless=true, min_width=320, min_height=240)
+    test.assert_eq(app.win.width(), 320)
+    test.assert_eq(app.win.height(), 240)
+    app.root = ui.Column([ui.Label("hi")])
+    app.step()
+    test.assert_eq(app.root.width, 320)
+    app.close()
+}
+
+define test_app_fullscreen() -> void {
+    if not window.available() { return }
+    app := ui.App("full", 200, 100, headless=true, fullscreen=true)
+    test.assert_true(app.win.fullscreen())
+    app.close()
+}
+
+// An icon that isn't there doesn't stop the app from opening.
+define test_app_missing_icon() -> void {
+    if not window.available() { return }
+    app := ui.App("icon", 200, 100, headless=true, icon="no/such/icon.png")
+    test.assert_true(app.win.is_open())
+    app.close()
+}
+
+// Resized through app.win: the next frame lays out at the new size.
+define test_app_resized_through_win() -> void {
+    if not window.available() { return }
+    app := ui.App("resize", 200, 100, headless=true)
+    app.root = ui.Column([ui.Label("hi")])
+    app.step()
+    test.assert_true(app.win.set_size(300, 180))
+    app.step()
+    test.assert_eq(app.root.width, 300)
+    test.assert_eq(app.root.height, 180)
+    app.close()
+}

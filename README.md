@@ -211,7 +211,11 @@ what's under one in a Stack still gets the clicks around it.
 ## App
 
 `ui.App(title, width, height, theme=, resizable=, headless=)` opens the
-window. Set `root`, then `run(fps=60)`. `app.on_frame = fn() { ... }`
+window; `title_bar=true` draws ui's own title bar. Window options:
+`min_width=`, `min_height=`, `max_width=`, `max_height=` (how far it can be
+resized), `maximized=`, `fullscreen=`, `always_on_top=`, `icon=` (an image
+file). Later, `app.win` is the `window.Window`: `set_size`, `move`,
+`center`, `set_fullscreen`, `set_always_on_top`... Set `root`, then `run(fps=60)`. `app.on_frame = fn() { ... }`
 runs every frame; `app.step()` runs one frame and `app.dispatch(event)`
 routes one event — for your own loop or headless tests. Themes:
 `ui.dark()` (default), `ui.light()`, or your own `ui.Theme`.

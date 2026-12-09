@@ -170,6 +170,14 @@ A window showing a widget tree. Set `root`, then `run()`.
                 focused widget sees it (shortcuts: `if e.ctrl and e.key == "s"`);
                 returning true keeps the key from the focused widget
 `step()` runs one frame yourself (custom loops, tests).
+
+The window: `resizable` (true), `title_bar` (false; true: one drawn by
+ui, the system's hidden), `min_width` / `min_height` / `max_width` / `max_height` (how far
+the user can resize it; 0: no limit), `maximized`, `fullscreen`,
+`always_on_top`, `icon` (an image file). Later, through `app.win`:
+`set_size`, `move`, `center`, `set_fullscreen`... (window's Window).
+@example
+app := ui.App("Notes", 900, 600, min_width=480, min_height=320, icon="icon.png")
 ---
 
 struct App {
@@ -217,7 +225,9 @@ struct App {
     _pv_off: Int             // how much of <folder>/events was read
     _pv_n: Int               // frames written
 
-    define __init(self, title: String, width: Int, height: Int, theme: Theme = null, resizable: Bool = true, headless: Bool = false, title_bar: Bool = false) -> void {
+    define __init(self, title: String, width: Int, height: Int, theme: Theme = null, resizable: Bool = true, headless: Bool = false, title_bar: Bool = false,
+                  min_width: Int = 0, min_height: Int = 0, max_width: Int = 0, max_height: Int = 0,
+                  maximized: Bool = false, fullscreen: Bool = false, always_on_top: Bool = false, icon: String = "") -> void {
         // Previewed (an IDE's live view): no window of its own, at the
         // view's size; each frame drawn goes to <folder>/frame.bmp, the
         // view's mouse and keys come from <folder>/events.
@@ -241,7 +251,14 @@ struct App {
             }
             self._preview_start()
         }
-        self.win = window.open(title, w, h, resizable=resizable, headless=hl, borderless=title_bar)
+        // Previewed, the IDE's view sets the size: no limits, not maximized.
+        pv := self._pv_dir != ""
+        self.win = window.open(title, w, h, resizable=resizable, headless=hl, borderless=title_bar,
+                               min_width=pv ? 0 : min_width, min_height=pv ? 0 : min_height,
+                               max_width=pv ? 0 : max_width, max_height=pv ? 0 : max_height,
+                               maximized=maximized and not pv, fullscreen=fullscreen and not pv,
+                               always_on_top=always_on_top and not pv)
+        if icon != "" { self.win.set_icon(icon) }
         self.root = Column([])
         self.title_bar = null
         self._frame = null
