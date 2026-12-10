@@ -128,3 +128,22 @@ define test_load_errors_name_the_file() -> void {
     test.assert_true(msg.startswith("none.json: can't be read"))
     fs.remove_tree(dir)
 }
+
+// ui 1.39.0: a code editor's colours (`editor`): read, written back, a
+// colour that isn't one said where.
+define test_editor_colours() -> void {
+    t := ui.theme_from_json("{\"editor\": {\"keyword\": \"#ff79c6\", \"selection\": \"#44475a\"}}")
+    test.assert_eq(t.editor.get("keyword"), window.hex("#ff79c6"))
+    test.assert_eq(t.editor.get("selection"), window.hex("#44475a"))
+    test.assert_eq(ui.dark().editor.length(), 0)                  // (the built-in themes: none — the editor's own)
+    again := ui.theme_from_json(ui.theme_to_json(t))
+    test.assert_eq(again.editor.get("keyword"), window.hex("#ff79c6"))
+    test.assert_eq(again.editor.length(), 2)
+    test.assert_false(ui.theme_to_json(ui.dark()).contains("editor"))
+    try {
+        ui.theme_from_json("{\"editor\": {\"keyword\": \"pink\"}}")
+        test.assert_true(false, "a colour that isn't one")
+    } catch (e: ui.ThemeError) {
+        test.assert_true(e.message.contains("editor.keyword"), e.message)
+    }
+}

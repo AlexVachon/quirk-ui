@@ -307,7 +307,8 @@ writes one (`theme_to_json` / `theme_from_json` for the text).
     "button": {"radius": 6, "hover": {"background": "#0088aa"}},
     "button.secondary": {"background": "#88ccdd"},
     "list_view.row": {"selected": {"background": "#b0d8e4"}}
-  }
+  },
+  "editor": {"background": "#eef7fa", "keyword": "#7a3e9d", "selection": "#b0d8e4"}
 }
 ```
 
@@ -317,6 +318,9 @@ Theme's (`ui.THEME_COLOURS`); `styles` are by name as `set_style` takes them,
 with a Style's fields, its states and `parts`. A misspelled field or a bad
 colour is a `ui.ThemeError` saying where (`ocean.json:
 styles.button.hover.backgrond: not a style's field`), not ignored.
+`editor` is a code editor's colours by name (`theme.editor`: name →
+colour) — its token kinds and its own (background, selection, cursor...);
+the names are the editor's to know, so here only their colours are checked.
 
 ## Accessibility
 

@@ -44,6 +44,7 @@ struct Theme {
     styles: Map              // a kind of widget ("button", "button.danger") → its Style (set_style)
     name: String             // "Dark", "Light", a theme file's name ("": none)
     base: String             // "dark" or "light" ("": not said)
+    editor: Map              // a code editor's colours by name ("keyword", "selection"...) → colour: a theme file's `editor` (theme_file.quirk)
 
     define __init(self, background: Int, surface: Int, text: Int, muted: Int, accent: Int, accent_text: Int, input: Int, border: Int, focus: Int, scale: Int = 1) -> void {
         self.background = background
@@ -65,6 +66,7 @@ struct Theme {
         self.styles = {}
         self.name = ""
         self.base = ""
+        self.editor = {}
     }
 
     ---

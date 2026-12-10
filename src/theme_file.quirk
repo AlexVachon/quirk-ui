@@ -54,7 +54,8 @@ A theme from JSON text:
         "button": {"radius": 4, "hover": {"background": "#2aa198"}},
         "button.secondary": {"background": "#073642"},
         "list_view.row": {"selected": {"background": "#0a4b5c"}}
-      }
+      },
+      "editor": {"background": "#002b36", "keyword": "#859900", "string": "#2aa198", "selection": "#274642"}
     }
 `base` — "dark" (the default) or "light": the colours and styles not set.
 `colors` — any of THEME_COLOURS, as "#rrggbb", "#rrggbbaa" or "#rgb".
@@ -64,6 +65,11 @@ A theme from JSON text:
 `padding`, `font_size` (numbers), `weight` ("medium", "semibold",
 "bold"), `hover` / `pressed` / `focused` / `selected` / `disabled` (a
 style, its colours) and `parts` (name → style).
+`editor` — a code editor's colours, by name → colour (Theme.editor): its
+code's token kinds ("keyword", "string", "comment"...) and its own
+("background", "selection", "cursor", "gutter_text"...). Which names
+there are is the editor's (an IDE says a name it doesn't have); here each
+must be a colour.
 Anything else — a field misspelled, a colour that isn't one — is an error
 rather than ignored.
 @throws ThemeError saying where: `styles.button.hover.background: "#12" isn't a colour`
@@ -78,8 +84,8 @@ define theme_from_json(text: String) -> Theme {
     if type(data) != "Map" { throw ThemeError("a theme is a JSON object ({...})") }
     m: Map = data
     for k in m.keys() {
-        if ["name", "base", "colors", "styles"].count(String(k)) == 0 {
-            throw ThemeError("\"" + String(k) + "\" isn't a theme's (name, base, colors, styles)")
+        if ["name", "base", "colors", "styles", "editor"].count(String(k)) == 0 {
+            throw ThemeError("\"" + String(k) + "\" isn't a theme's (name, base, colors, styles, editor)")
         }
     }
     base := m.has("base") ? _text(m.get("base"), "base") : "dark"
@@ -109,12 +115,20 @@ define theme_from_json(text: String) -> Theme {
             t.set_style(name, _style(styles.get(name), "styles." + name))
         }
     }
+    if m.has("editor") {
+        ed := _map(m.get("editor"), "editor")
+        for k in ed.keys() {
+            key := String(k)
+            t.editor.set(key, _colour(ed.get(key), "editor." + key))
+        }
+    }
     return t
 }
 
 ---
 Theme `t` as JSON (theme_from_json's form, indented): its name, its
-colours, the styles set on it. A theme made from it looks the same.
+colours, the styles set on it, its editor colours. A theme made from it
+looks the same.
 ---
 define theme_to_json(t: Theme) -> String {
     colours := {}
@@ -129,6 +143,11 @@ define theme_to_json(t: Theme) -> String {
     if t.base != "" { out.set("base", t.base) }
     out.set("colors", colours)
     if styles.keys().length() > 0 { out.set("styles", styles) }
+    if t.editor.length() > 0 {
+        ed := {}
+        for k in t.editor.keys() { ed.set(String(k), _hex(Int(t.editor.get(String(k))))) }
+        out.set("editor", ed)
+    }
     return json.dumps_pretty(out)
 }
 
