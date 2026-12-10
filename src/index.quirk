@@ -60,6 +60,7 @@ move by word; double-click selects a word.
 Tooltips: `w.tooltip = "..."`, or inline `ui.tooltip(widget, "...")`.
 
 Themes: `ui.dark()` (default) and `ui.light()`, or your own `ui.Theme`;
+from a JSON file: `ui.load_theme(path)` (`ui.save_theme(t, path)` writes one);
 `theme.font = window.load_font("DejaVuSans.ttf", 15)` for TrueType text.
 Styles: `ui.Button("Save", style=ui.Style(background=, radius=6, hover=ui.Style(background=)))`;
   every widget of a kind: `theme.set_style("button", ui.Style(...))`, a class
@@ -90,6 +91,7 @@ app.run()
 
 from .util use { mix }
 from .theme use { Theme, dark, light }
+from .theme_file use { load_theme, theme_from_json, theme_to_json, save_theme, ThemeError, THEME_COLOURS }
 from .widget use { Widget, tooltip }
 from .style use { Style }
 from .look use { style_for, part_for, styled }

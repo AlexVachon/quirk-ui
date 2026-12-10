@@ -19,6 +19,10 @@ copy of `ui.dark()` / `ui.light()`.
             semibold (use_family for fonts of your own)
   `styles` — how each kind of widget looks (set_style): "button",
             "button.danger" for a Button with `class_name="danger"`...
+  `name`   — what it's called ("Dark", "Light", a theme file's "name")
+  `base`   — "dark" or "light": which kind it is (an app's other colours
+            — its code's, its icons' — can follow)
+A theme from a JSON file: `ui.load_theme(path)` (see theme_file.quirk).
 ---
 struct Theme {
     background: Int
@@ -38,6 +42,8 @@ struct Theme {
     _sized: Map              // "size|weight" → a Font at another size (font_at)
     _loaded: Map             // "file|size" → a Font the theme loaded (once each; freed by free_fonts)
     styles: Map              // a kind of widget ("button", "button.danger") → its Style (set_style)
+    name: String             // "Dark", "Light", a theme file's name ("": none)
+    base: String             // "dark" or "light" ("": not said)
 
     define __init(self, background: Int, surface: Int, text: Int, muted: Int, accent: Int, accent_text: Int, input: Int, border: Int, focus: Int, scale: Int = 1) -> void {
         self.background = background
@@ -57,6 +63,8 @@ struct Theme {
         self._sized = {}
         self._loaded = {}
         self.styles = {}
+        self.name = ""
+        self.base = ""
     }
 
     ---
@@ -230,14 +238,20 @@ define _weight_name(weight: String) -> String {
 
 --- Light text on dark grey, blue accent. ---
 define dark() -> Theme {
-    return Theme(window.hex("#1e1f24"), window.hex("#2a2c33"), window.hex("#e8e8ec"), window.hex("#8b8d98"),
-                 window.hex("#4c8dff"), window.hex("#ffffff"), window.hex("#15161a"), window.hex("#3d404a"),
-                 window.hex("#7fb0ff"))
+    t := Theme(window.hex("#1e1f24"), window.hex("#2a2c33"), window.hex("#e8e8ec"), window.hex("#8b8d98"),
+               window.hex("#4c8dff"), window.hex("#ffffff"), window.hex("#15161a"), window.hex("#3d404a"),
+               window.hex("#7fb0ff"))
+    t.name = "Dark"
+    t.base = "dark"
+    return t
 }
 
 --- Dark text on white, blue accent. ---
 define light() -> Theme {
-    return Theme(window.hex("#f4f5f7"), window.hex("#ffffff"), window.hex("#1d1f24"), window.hex("#6b6f7a"),
-                 window.hex("#2f6fde"), window.hex("#ffffff"), window.hex("#ffffff"), window.hex("#c9ccd3"),
-                 window.hex("#2f6fde"))
+    t := Theme(window.hex("#f4f5f7"), window.hex("#ffffff"), window.hex("#1d1f24"), window.hex("#6b6f7a"),
+               window.hex("#2f6fde"), window.hex("#ffffff"), window.hex("#ffffff"), window.hex("#c9ccd3"),
+               window.hex("#2f6fde"))
+    t.name = "Light"
+    t.base = "light"
+    return t
 }

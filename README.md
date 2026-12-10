@@ -292,6 +292,32 @@ button a little lighter). Your own widgets: `st := ui.style_for(self,
 self.focused)` for the colours of the state it's in, and
 `ui.part_for(self, "my_widget", "row", t, st)` for a part's.
 
+### Theme files
+
+A theme — its colours and styles — can live in a JSON file:
+`app.theme = ui.load_theme("ocean.json")`; `ui.save_theme(theme, path)`
+writes one (`theme_to_json` / `theme_from_json` for the text).
+
+```json
+{
+  "name": "Ocean",
+  "base": "light",
+  "colors": {"background": "#d0e8f0", "surface": "#e4f2f7", "accent": "#006688"},
+  "styles": {
+    "button": {"radius": 6, "hover": {"background": "#0088aa"}},
+    "button.secondary": {"background": "#88ccdd"},
+    "list_view.row": {"selected": {"background": "#b0d8e4"}}
+  }
+}
+```
+
+`base` ("dark", the default, or "light") gives what isn't set, and is kept
+as `theme.base` (an app's other colours can follow it). `colors` are the
+Theme's (`ui.THEME_COLOURS`); `styles` are by name as `set_style` takes them,
+with a Style's fields, its states and `parts`. A misspelled field or a bad
+colour is a `ui.ThemeError` saying where (`ocean.json:
+styles.button.hover.backgrond: not a style's field`), not ignored.
+
 ## Accessibility
 
 `app.accessibility()` is the window as assistive technology (a screen

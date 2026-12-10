@@ -1,0 +1,130 @@
+// ui 1.38.0: themes in JSON files — read (colours, styles by kind and
+// class, states, parts, base), written back the same, and errors that
+// say where.
+use window
+use fs
+use ui
+use test
+
+define test_colours_and_name() -> void {
+    t := ui.theme_from_json("{\"name\": \"Night\", \"colors\": {\"background\": \"#102030\", \"accent\": \"#f80\", \"focus\": \"#11223380\"}}")
+    test.assert_eq(t.name, "Night")
+    test.assert_eq(t.background, window.hex("#102030"))
+    test.assert_eq(t.accent, window.hex("#ff8800"))
+    test.assert_eq(t.focus, window.hex("#11223380"))
+    test.assert_eq(t.text, ui.dark().text)                 // not set: the base's
+}
+
+define test_base_light() -> void {
+    t := ui.theme_from_json("{\"base\": \"light\", \"colors\": {\"accent\": \"#008800\"}}")
+    test.assert_eq(t.background, ui.light().background)
+    test.assert_eq(t.accent, window.hex("#008800"))
+    test.assert_eq(t.name, "")
+    test.assert_eq(t.base, "light")
+    test.assert_eq(ui.theme_from_json("{}").base, "dark")
+}
+
+define test_styles() -> void {
+    t := ui.theme_from_json("{\"styles\": {
+        \"button\": {\"background\": \"#226622\", \"radius\": 6, \"weight\": \"semibold\", \"hover\": {\"background\": \"#338833\"}},
+        \"button.danger\": {\"background\": \"#aa0000\"},
+        \"list_view\": {\"parts\": {\"row\": {\"selected\": {\"background\": \"#0000aa\"}}}},
+        \"list_view.row\": {\"color\": \"#eeeeee\"}}}")
+    b := t.style("button")
+    test.assert_eq(b.background, window.hex("#226622"))
+    test.assert_eq(b.radius, 6)
+    test.assert_eq(b.weight, "semibold")
+    test.assert_eq(b.hover.background, window.hex("#338833"))
+    test.assert_eq(b.padding, -1)
+    test.assert_eq(t.style("button.danger").background, window.hex("#aa0000"))
+    row: ui.Style = t.style("list_view").parts.get("row")
+    test.assert_eq(row.selected.background, window.hex("#0000aa"))
+    test.assert_eq(t.style("list_view.row").color, window.hex("#eeeeee"))
+}
+
+// A theme read from a file draws the same as one built in code.
+define test_drawn_like_code() -> void {
+    if not window.available() { return }
+    t := ui.theme_from_json("{\"styles\": {\"button\": {\"background\": \"#cc3300\"}}}")
+    app := ui.App("theme", 200, 80, headless=true, theme=t)
+    b := ui.Button("Go")
+    app.root = ui.Column([b])
+    app.step()
+    test.assert_eq(app.win.pixel(b.x + 3, b.y + b.height / 2), 0xcc3300)
+    app.close()
+}
+
+define test_round_trip() -> void {
+    t := ui.light()
+    t.name = "Mine"
+    t.accent = window.hex("#123456")
+    t.set_style("button", ui.Style(background=window.hex("#00ff00"), radius=3, hover=ui.Style(color=window.hex("#ffffff80")),
+                                   parts={"label": ui.Style(padding=2)}))
+    t.set_style("label.muted", ui.Style(color=window.hex("#999999")))
+    back := ui.theme_from_json(ui.theme_to_json(t))
+    test.assert_eq(back.name, "Mine")
+    test.assert_eq(back.base, "light")
+    test.assert_eq(ui.theme_to_json(back), ui.theme_to_json(t))   // every colour and style the same
+    test.assert_eq(back.accent, window.hex("#123456"))
+    test.assert_eq(back.background, t.background)
+    b := back.style("button")
+    test.assert_eq(b.radius, 3)
+    test.assert_eq(b.hover.color, window.hex("#ffffff80"))
+    lbl: ui.Style = b.parts.get("label")
+    test.assert_eq(lbl.padding, 2)
+    test.assert_eq(back.style("label.muted").color, window.hex("#999999"))
+}
+
+define test_load_and_save() -> void {
+    dir := fs.temp_dir(prefix="ui-theme-")
+    p := fs.join(dir, "mine.json")
+    t := ui.dark()
+    t.name = "Saved"
+    t.surface = window.hex("#334455")
+    ui.save_theme(t, p)
+    back := ui.load_theme(p)
+    test.assert_eq(back.name, "Saved")
+    test.assert_eq(back.surface, window.hex("#334455"))
+    fs.remove_tree(dir)
+}
+
+define _error(text: String) -> String {
+    try {
+        ui.theme_from_json(text)
+    } catch (e: ui.ThemeError) {
+        return e.message
+    }
+    return "(no error)"
+}
+
+define test_errors_say_where() -> void {
+    test.assert_true(_error("[1, 2]").contains("JSON object"))
+    test.assert_true(_error("{\"colours\": {}}").contains("\"colours\" isn't a theme's"))
+    test.assert_true(_error("{\"base\": \"dim\"}").contains("base: \"dim\""))
+    test.assert_true(_error("{\"colors\": {\"accnet\": \"#fff\"}}").contains("colors.accnet: not a theme colour"))
+    test.assert_true(_error("{\"colors\": {\"text\": \"#12\"}}").contains("colors.text: \"#12\" isn't a colour"))
+    test.assert_true(_error("{\"styles\": {\"button\": {\"hover\": {\"backgrond\": \"#fff\"}}}}").contains("styles.button.hover.backgrond: not a style's field"))
+    test.assert_true(_error("{\"styles\": {\"button\": {\"radius\": -2}}}").contains("styles.button.radius: should be a whole number"))
+    test.assert_true(_error("{\"styles\": {\"button\": {\"weight\": \"heavy\"}}}").contains("styles.button.weight"))
+    test.assert_true(_error("not json").contains("not JSON"))
+}
+
+define test_load_errors_name_the_file() -> void {
+    dir := fs.temp_dir(prefix="ui-theme-")
+    p := fs.join(dir, "broken.json")
+    fs.write_text(p, "{\"colors\": {\"text\": 5}}")
+    msg := ""
+    try {
+        ui.load_theme(p)
+    } catch (e: ui.ThemeError) {
+        msg = e.message
+    }
+    test.assert_true(msg.startswith("broken.json: colors.text"))
+    try {
+        ui.load_theme(fs.join(dir, "none.json"))
+    } catch (e: ui.ThemeError) {
+        msg = e.message
+    }
+    test.assert_true(msg.startswith("none.json: can't be read"))
+    fs.remove_tree(dir)
+}

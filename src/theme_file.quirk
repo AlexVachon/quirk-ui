@@ -1,0 +1,279 @@
+// ui: themes in JSON files — load_theme / theme_from_json read one,
+// save_theme / theme_to_json write one
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+use fs
+use encoding.json
+from .theme use { Theme, dark, light }
+from .style use { Style }
+
+--- A theme's colours, as a theme file names them (Theme's fields). ---
+THEME_COLOURS := ["background", "surface", "text", "muted", "accent", "accent_text", "input", "border", "focus"]
+
+_STYLE_COLOURS := ["background", "color", "accent", "border_color"]
+_STYLE_SIZES := ["border", "radius", "padding", "font_size"]
+_STATES := ["hover", "pressed", "focused", "selected", "disabled"]
+_WEIGHTS := ["", "regular", "medium", "semibold", "bold"]
+
+--- A theme file that can't be read or isn't one: what's wrong and where (`styles.button.hover.background: ...`). ---
+struct ThemeError : RuntimeError {
+    define __init(self, message: String) -> void {
+        super().__init(message)
+    }
+}
+
+---
+A theme from the JSON file `path` (see theme_from_json).
+@throws ThemeError when it can't be read or isn't a theme — the message
+        says where (the file's name first).
+@example app.theme = ui.load_theme("themes/solarized.json")
+---
+define load_theme(path: String) -> Theme {
+    text := ""
+    try {
+        text = fs.read_text(path)
+    } catch (e: Exception) {
+        throw ThemeError(fs.basename(path) + ": can't be read: " + e.message)
+    }
+    try {
+        return theme_from_json(text)
+    } catch (e: ThemeError) {
+        throw ThemeError(fs.basename(path) + ": " + e.message)
+    }
+}
+
+---
+A theme from JSON text:
+    {
+      "name": "Solarized Dark",
+      "base": "dark",
+      "colors": {"background": "#002b36", "surface": "#073642", "text": "#93a1a1", "accent": "#268bd2"},
+      "styles": {
+        "button": {"radius": 4, "hover": {"background": "#2aa198"}},
+        "button.secondary": {"background": "#073642"},
+        "list_view.row": {"selected": {"background": "#0a4b5c"}}
+      }
+    }
+`base` — "dark" (the default) or "light": the colours and styles not set.
+`colors` — any of THEME_COLOURS, as "#rrggbb", "#rrggbbaa" or "#rgb".
+`styles` — by name, as Theme.set_style takes them ("button",
+"button.danger", "list_view.row"); each a Style's fields: `background`,
+`color`, `accent`, `border_color` (colours), `border`, `radius`,
+`padding`, `font_size` (numbers), `weight` ("medium", "semibold",
+"bold"), `hover` / `pressed` / `focused` / `selected` / `disabled` (a
+style, its colours) and `parts` (name → style).
+Anything else — a field misspelled, a colour that isn't one — is an error
+rather than ignored.
+@throws ThemeError saying where: `styles.button.hover.background: "#12" isn't a colour`
+---
+define theme_from_json(text: String) -> Theme {
+    data: Any = null
+    try {
+        data = json.loads(text)
+    } catch (e: Exception) {
+        throw ThemeError("not JSON: " + e.message)
+    }
+    if type(data) != "Map" { throw ThemeError("a theme is a JSON object ({...})") }
+    m: Map = data
+    for k in m.keys() {
+        if ["name", "base", "colors", "styles"].count(String(k)) == 0 {
+            throw ThemeError("\"" + String(k) + "\" isn't a theme's (name, base, colors, styles)")
+        }
+    }
+    base := m.has("base") ? _text(m.get("base"), "base") : "dark"
+    t: Theme = null
+    if base == "dark" {
+        t = dark()
+    } elif base == "light" {
+        t = light()
+    } else {
+        throw ThemeError("base: \"" + base + "\" — \"dark\" or \"light\"")
+    }
+    t.name = m.has("name") ? _text(m.get("name"), "name") : ""
+    if m.has("colors") {
+        colours := _map(m.get("colors"), "colors")
+        for k in colours.keys() {
+            key := String(k)
+            if THEME_COLOURS.count(key) == 0 {
+                throw ThemeError("colors." + key + ": not a theme colour (" + ", ".join(THEME_COLOURS) + ")")
+            }
+            _set_colour(t, key, _colour(colours.get(key), "colors." + key))
+        }
+    }
+    if m.has("styles") {
+        styles := _map(m.get("styles"), "styles")
+        for k in styles.keys() {
+            name := String(k)
+            t.set_style(name, _style(styles.get(name), "styles." + name))
+        }
+    }
+    return t
+}
+
+---
+Theme `t` as JSON (theme_from_json's form, indented): its name, its
+colours, the styles set on it. A theme made from it looks the same.
+---
+define theme_to_json(t: Theme) -> String {
+    colours := {}
+    for k in THEME_COLOURS { colours.set(String(k), _hex(_get_colour(t, String(k)))) }
+    styles := {}
+    for k in t.styles.keys() {
+        st: Style = t.styles.get(String(k))
+        if st != null { styles.set(String(k), _style_map(st)) }
+    }
+    out := {}
+    if t.name != "" { out.set("name", t.name) }
+    if t.base != "" { out.set("base", t.base) }
+    out.set("colors", colours)
+    if styles.keys().length() > 0 { out.set("styles", styles) }
+    return json.dumps_pretty(out)
+}
+
+--- Write theme `t` to the file `path` as JSON (theme_to_json). ---
+define save_theme(t: Theme, path: String) -> void {
+    fs.write_text(path, theme_to_json(t) + "\n")
+}
+
+// ----- reading -----
+
+define _text(v: Any, at: String) -> String {
+    if type(v) != "String" { throw ThemeError(at + ": should be a string") }
+    return String(v)
+}
+
+define _map(v: Any, at: String) -> Map {
+    if type(v) != "Map" { throw ThemeError(at + ": should be an object ({...})") }
+    return v
+}
+
+define _colour(v: Any, at: String) -> Int {
+    if type(v) != "String" { throw ThemeError(at + ": a colour is a string (\"#rrggbb\")") }
+    try {
+        return window.hex(String(v))
+    } catch (Exception) {
+        throw ThemeError(at + ": \"" + String(v) + "\" isn't a colour (\"#rrggbb\", \"#rrggbbaa\" or \"#rgb\")")
+    }
+}
+
+define _size(v: Any, at: String) -> Int {
+    if type(v) == "Int" and Int(v) >= 0 { return Int(v) }
+    throw ThemeError(at + ": should be a whole number, 0 or more")
+}
+
+define _style(v: Any, at: String) -> Style {
+    m := _map(v, at)
+    st := Style()
+    for k in m.keys() {
+        key := String(k)
+        x := m.get(key)
+        at_key := at + "." + key
+        if key == "background" {
+            st.background = _colour(x, at_key)
+        } elif key == "color" {
+            st.color = _colour(x, at_key)
+        } elif key == "accent" {
+            st.accent = _colour(x, at_key)
+        } elif key == "border_color" {
+            st.border_color = _colour(x, at_key)
+        } elif key == "border" {
+            st.border = _size(x, at_key)
+        } elif key == "radius" {
+            st.radius = _size(x, at_key)
+        } elif key == "padding" {
+            st.padding = _size(x, at_key)
+        } elif key == "font_size" {
+            st.font_size = _size(x, at_key)
+        } elif key == "weight" {
+            w := _text(x, at_key)
+            if _WEIGHTS.count(w) == 0 { throw ThemeError(at_key + ": \"" + w + "\" — \"regular\", \"medium\", \"semibold\" or \"bold\"") }
+            st.weight = w
+        } elif key == "hover" {
+            st.hover = _style(x, at_key)
+        } elif key == "pressed" {
+            st.pressed = _style(x, at_key)
+        } elif key == "focused" {
+            st.focused = _style(x, at_key)
+        } elif key == "selected" {
+            st.selected = _style(x, at_key)
+        } elif key == "disabled" {
+            st.disabled = _style(x, at_key)
+        } elif key == "parts" {
+            parts := _map(x, at_key)
+            out := {}
+            for p in parts.keys() { out.set(String(p), _style(parts.get(String(p)), at_key + "." + String(p))) }
+            st.parts = out
+        } else {
+            throw ThemeError(at_key + ": not a style's field (background, color, accent, border, border_color, radius, padding, font_size, weight, hover, pressed, focused, selected, disabled, parts)")
+        }
+    }
+    return st
+}
+
+define _set_colour(t: Theme, key: String, c: Int) -> void {
+    if key == "background" { t.background = c }
+    if key == "surface" { t.surface = c }
+    if key == "text" { t.text = c }
+    if key == "muted" { t.muted = c }
+    if key == "accent" { t.accent = c }
+    if key == "accent_text" { t.accent_text = c }
+    if key == "input" { t.input = c }
+    if key == "border" { t.border = c }
+    if key == "focus" { t.focus = c }
+}
+
+// ----- writing -----
+
+define _get_colour(t: Theme, key: String) -> Int {
+    if key == "background" { return t.background }
+    if key == "surface" { return t.surface }
+    if key == "text" { return t.text }
+    if key == "muted" { return t.muted }
+    if key == "accent" { return t.accent }
+    if key == "accent_text" { return t.accent_text }
+    if key == "input" { return t.input }
+    if key == "border" { return t.border }
+    return t.focus
+}
+
+--- "#rrggbb" (and "aa" when not opaque). ---
+define _hex(c: Int) -> String {
+    ch := window.channels(c)
+    out := "#"
+    digits := "0123456789abcdef"
+    n := Int(ch[3]) == 255 ? 3 : 4
+    for i in 0..n {
+        v := Int(ch[i])
+        out = out + digits.substring(v / 16, v / 16 + 1) + digits.substring(v % 16, v % 16 + 1)
+    }
+    return out
+}
+
+define _style_map(st: Style) -> Map {
+    out := {}
+    if st.background != -1 { out.set("background", _hex(st.background)) }
+    if st.color != -1 { out.set("color", _hex(st.color)) }
+    if st.accent != -1 { out.set("accent", _hex(st.accent)) }
+    if st.border_color != -1 { out.set("border_color", _hex(st.border_color)) }
+    if st.border != -1 { out.set("border", st.border) }
+    if st.radius != -1 { out.set("radius", st.radius) }
+    if st.padding != -1 { out.set("padding", st.padding) }
+    if st.font_size != -1 { out.set("font_size", st.font_size) }
+    if st.weight != "" { out.set("weight", st.weight) }
+    if st.hover != null { out.set("hover", _style_map(st.hover)) }
+    if st.pressed != null { out.set("pressed", _style_map(st.pressed)) }
+    if st.focused != null { out.set("focused", _style_map(st.focused)) }
+    if st.selected != null { out.set("selected", _style_map(st.selected)) }
+    if st.disabled != null { out.set("disabled", _style_map(st.disabled)) }
+    if st.parts != null and st.parts.keys().length() > 0 {
+        parts := {}
+        for k in st.parts.keys() {
+            p: Style = st.parts.get(String(k))
+            if p != null { parts.set(String(k), _style_map(p)) }
+        }
+        out.set("parts", parts)
+    }
+    return out
+}
