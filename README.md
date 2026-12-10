@@ -322,6 +322,27 @@ styles.button.hover.backgrond: not a style's field`), not ignored.
 colour) — its token kinds and its own (background, selection, cursor...);
 the names are the editor's to know, so here only their colours are checked.
 
+### The widget inspector
+
+Which style names a widget answers to, and what it was drawn with:
+`app.inspect()` opens the inspector (`app.inspect(false)` closes it), and
+any app run with `QUIRK_UI_INSPECT=1` opens and closes it with F12. The
+widget under the mouse is outlined and a card says:
+
+- its type (your own widget's struct's name too) and its name;
+- the theme styles that name it — `button`, `button.secondary` — with
+  "(set)" by the ones the theme has: the keys to put in a theme file's
+  `styles`;
+- the style it was last drawn with: its colours (with a sample), sizes,
+  states' colours and parts;
+- its box, its least size, its state, and what it's inside.
+
+A click pins a widget (a right-click follows the mouse again); Up / Down /
+Left / Right go to its parent, its first child, its siblings; Ctrl+C
+copies the card as text; Escape closes it. The widgets don't get the mouse
+while it's open. `ui.inspect_rows(w, root, theme)` and `ui.inspect_text`
+give the card for a widget without opening it.
+
 ## Accessibility
 
 `app.accessibility()` is the window as assistive technology (a screen

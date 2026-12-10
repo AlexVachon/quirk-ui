@@ -1,0 +1,322 @@
+// ui: the widget inspector — the widget under the mouse outlined, a card
+// saying what it is: its type, the theme styles that name it, the style it
+// was drawn with, its box and state, where it is in the tree
+
+from typing.primitives.string use { String }
+from typing.collections.list use { List }
+use window
+from .util use { mix, _max, _min, _popups }
+from .theme use { Theme }
+from .style use { Style }
+from .widget use { Widget }
+from .theme_file use { _hex }
+from .app_parts use { _path }
+
+---
+The widget inspector of an `App` (`app.inspect()`, or F12 in any app run
+with QUIRK_UI_INSPECT=1): the widget under the mouse is outlined and a
+card says what it is —
+  its type and name, the theme styles that name it ("button",
+  "button.secondary": a theme file's `styles` keys, "(set)" when the
+  theme has one), the style it was last drawn with (its colours, sizes
+  and states' colours), its box, its least size, its state, what it's
+  inside.
+A click pins one (another click, another one; a right-click lets go);
+Up / Down / Left / Right go to its parent / first child / siblings;
+Ctrl+C copies the card; Escape closes it. The widgets don't get the
+mouse while it's open (the wheel still scrolls); keys it doesn't use go
+on as usual.
+---
+struct Inspector {
+    target: Widget           // the widget shown (null: none under the mouse)
+    pinned: Bool             // kept until another click (else: the one under the mouse)
+    closed: Bool             // Escape: the app closes it
+    _copied: Bool            // Ctrl+C: the card says so until it changes
+
+    define __init(self) -> void {
+        self.target = null
+        self.pinned = false
+        self.closed = false
+        self._copied = false
+    }
+
+    --- Handle `e` before the widgets do: true when it's the inspector's (the widgets don't see it). ---
+    define route(self, e: window.Event, root: Widget, t: Theme) -> Bool {
+        k := e.kind
+        if k == "mouse_move" {
+            if not self.pinned { self._show(inspect_at(root, e.x, e.y)) }
+            return true
+        }
+        if k == "mouse_down" {
+            if e.button == 3 {
+                self.pinned = false
+                self._show(inspect_at(root, e.x, e.y))
+            } else {
+                self._show(inspect_at(root, e.x, e.y))
+                self.pinned = self.target != null
+            }
+            return true
+        }
+        if k == "mouse_up" { return true }
+        if k != "key_down" { return false }
+        if e.key == "escape" {
+            self.closed = true
+            return true
+        }
+        if e.ctrl and e.key == "c" and self.target != null {
+            window.set_clipboard(inspect_text(self.target, root, t))
+            self._copied = true
+            return true
+        }
+        if self.target == null or e.ctrl or e.alt { return false }
+        next: Widget = null
+        chain := inspect_chain(root, self.target)
+        if e.key == "up" and chain.length() > 1 { next = chain[chain.length() - 2] }
+        if e.key == "down" {
+            kids := _shown(self.target.children())
+            if kids.length() > 0 { next = kids[0] }
+        }
+        if (e.key == "left" or e.key == "right") and chain.length() > 1 {
+            parent: Widget = chain[chain.length() - 2]
+            kids := _shown(parent.children())
+            i := _index_of(kids, self.target)
+            if i >= 0 {
+                j := e.key == "left" ? i - 1 : i + 1
+                if j >= 0 and j < kids.length() { next = kids[j] }
+            }
+        }
+        if next == null { return e.key == "up" or e.key == "down" or e.key == "left" or e.key == "right" }
+        self._show(next)
+        self.pinned = true
+        return true
+    }
+
+    define _show(self, w: Widget) -> void {
+        if w != self.target { self._copied = false }
+        self.target = w
+    }
+
+    --- Draw it over everything: the outline, then the card. ---
+    define draw(self, win: window.Window, t: Theme, root: Widget) -> void {
+        win.unclip()
+        w := self.target
+        if w == null {
+            _card(win, t, [["inspector", "point at a widget (Esc closes)", -1]], -1, -1, -1, -1)
+            return
+        }
+        chain := inspect_chain(root, w)
+        if chain.length() > 1 {
+            p: Widget = chain[chain.length() - 2]
+            win.rect(p.x, p.y, p.width, p.height, mix(t.border, t.text, 30), fill=false)
+        }
+        ch := window.channels(t.accent)
+        win.rect(w.x, w.y, w.width, w.height, window.rgba(Int(ch[0]), Int(ch[1]), Int(ch[2]), 40))
+        win.rect(w.x, w.y, w.width, w.height, t.accent, fill=false)
+        win.rect(w.x + 1, w.y + 1, _max(0, w.width - 2), _max(0, w.height - 2), t.accent, fill=false)
+        tag := inspect_name(w) + "  " + String(w.width) + "×" + String(w.height)
+        tw := t.text_w(tag) + 8
+        ty := w.y - t.line() - 4 >= 0 ? w.y - t.line() - 4 : w.y + w.height
+        win.rect(w.x, ty, tw, t.line() + 4, t.accent)
+        win.text(tag, w.x + 4, ty + 2, t.accent_text, scale=t.scale, font=t.font)
+        rows := inspect_rows(w, root, t)
+        hint := self.pinned ? "pinned — click another, right-click: follow the mouse · ↑↓←→ tree · Ctrl+C copy · Esc"
+                            : "click: pin · Ctrl+C copy · Esc closes"
+        if self._copied { hint = "copied · " + hint }
+        rows.append(["", hint, -1])
+        _card(win, t, rows, w.x, w.y, w.width, w.height)
+    }
+}
+
+--- `w`'s type: its struct's name ("Button", a widget of your own's). ---
+define inspect_name(w: Widget) -> String {
+    a: Any = w
+    return type(a)
+}
+
+---
+The widget the inspector shows at (px, py): an open popup's (the top
+one under it), else the deepest shown widget there, or null.
+---
+define inspect_at(root: Widget, px: Int, py: Int) -> Widget {
+    i := _popups.length() - 1
+    while i >= 0 {
+        p: Widget = _popups[i]
+        if p.popup_contains(px, py) { return p }
+        i = i - 1
+    }
+    path := []
+    _path(root, px, py, path)
+    if path.length() == 0 { return null }
+    return path[path.length() - 1]
+}
+
+--- The widgets from `root` down to `w` (both in it); [w] when it isn't under root (a popup's). ---
+define inspect_chain(root: Widget, w: Widget) -> List {
+    out := []
+    if root != null and _find(root, w, out) { return out }
+    return [w]
+}
+
+define _find(at: Widget, w: Widget, out: List) -> Bool {
+    out.append(at)
+    if at == w { return true }
+    for c in at.children() {
+        if _find(c, w, out) { return true }
+    }
+    out.pop()
+    return false
+}
+
+---
+The card's rows for `w`: [label, text, colour] each (colour: a swatch
+beside the text, -1 none). `t` says which of its style names the theme
+has (null: not said).
+---
+define inspect_rows(w: Widget, root: Widget, t: Theme) -> List {
+    rows := []
+    name := w.access_name()
+    if name.length() > 40 { name = name.substring(0, 40) + "…" }
+    rows.append([inspect_name(w), name != "" ? "\"" + name + "\"" : "", -1])
+    kind := w._style_kind
+    if kind == "" {
+        rows.append(["styles", "(none: it draws its own look)", -1])
+    } else {
+        names := [kind]
+        if w.class_name != "" {
+            for c in w.class_name.split(" ") {
+                if String(c).trim() != "" { names.append(kind + "." + String(c).trim()) }
+            }
+        }
+        shown := []
+        for n in names {
+            s := String(n)
+            if t != null and t.style(s) != null { s = s + " (set)" }
+            shown.append(s)
+        }
+        rows.append(["styles", ", ".join(shown), -1])
+    }
+    if w.class_name != "" { rows.append(["class", w.class_name, -1]) }
+    st := w._style_last
+    if st != null {
+        _style_rows(st, "", rows)
+        for s in [["hover", st.hover], ["pressed", st.pressed], ["focused", st.focused], ["selected", st.selected], ["disabled", st.disabled]] {
+            pair: List = s
+            if pair[1] != null {
+                sub: Style = pair[1]
+                _style_rows(sub, String(pair[0]) + " ", rows)
+            }
+        }
+        if st.parts != null and st.parts.length() > 0 {
+            parts := []
+            for p in st.parts.keys() { parts.append(String(p)) }
+            parts.sort()
+            rows.append(["parts", ", ".join(parts), -1])
+        }
+    }
+    box := String(w.x) + ", " + String(w.y) + "  " + String(w.width) + "×" + String(w.height)
+    box = box + "  (least " + String(w.min_w) + "×" + String(w.min_h) + (w.expand ? ", expands" : "") + ")"
+    rows.append(["box", box, -1])
+    states := []
+    if not w.visible { states.append("hidden") }
+    if not w.enabled { states.append("disabled") }
+    if w.hovered { states.append("hovered") }
+    if w.pressed { states.append("pressed") }
+    if w.focused { states.append("focused") }
+    if w.focusable { states.append("focusable") }
+    rows.append(["state", states.length() > 0 ? " ".join(states) : "—", -1])
+    chain := inspect_chain(root, w)
+    inside := []
+    for c in chain { if c != w { inside.append(inspect_name(c)) } }
+    if inside.length() > 6 {
+        far := inside.slice(inside.length() - 6, inside.length())
+        inside = ["…"]
+        for x in far { inside.append(x) }
+    }
+    if inside.length() > 0 { rows.append(["inside", " › ".join(inside), -1]) }
+    kids := w.children().length()
+    if kids > 0 { rows.append(["children", String(kids), -1]) }
+    return rows
+}
+
+// A style's fields that are set, one row each ("hover background").
+define _style_rows(st: Style, pre: String, rows: List) -> void {
+    for f in [["background", st.background], ["color", st.color], ["accent", st.accent], ["border_color", st.border_color]] {
+        pair: List = f
+        c: Int = pair[1]
+        if c != -1 { rows.append([pre + String(pair[0]), _hex(c), c]) }
+    }
+    for f in [["border", st.border], ["radius", st.radius], ["padding", st.padding], ["font_size", st.font_size]] {
+        pair: List = f
+        n: Int = pair[1]
+        if n != -1 { rows.append([pre + String(pair[0]), String(n), -1]) }
+    }
+    if st.weight != "" { rows.append([pre + "weight", st.weight, -1]) }
+}
+
+--- The card as text (Ctrl+C): a line per row, "label: text". ---
+define inspect_text(w: Widget, root: Widget, t: Theme) -> String {
+    lines := []
+    for r in inspect_rows(w, root, t) {
+        row: List = r
+        label := String(row[0])
+        lines.append(label != "" ? label + ": " + String(row[1]) : String(row[1]))
+    }
+    return "\n".join(lines)
+}
+
+define _shown(kids: List) -> List {
+    out := []
+    for c in kids {
+        k: Widget = c
+        if k.visible { out.append(k) }
+    }
+    return out
+}
+
+define _index_of(items: List, x: Any) -> Int {
+    i := 0
+    for it in items {
+        if it == x { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+// The card, in the corner farthest from the widget (bx, by, bw, bh; -1: the bottom right).
+define _card(win: window.Window, t: Theme, rows: List, bx: Int, by: Int, bw: Int, bh: Int) -> void {
+    lh := t.line() + 2
+    lw := 0
+    vw := 0
+    for r in rows {
+        row: List = r
+        lw = _max(lw, t.text_w(String(row[0])))
+        vw = _max(vw, t.text_w(String(row[1])) + (Int(row[2]) != -1 ? lh + 4 : 0))
+    }
+    pad := 8
+    W := _min(lw + vw + pad * 3, _max(200, win.width() - 16))
+    H := rows.length() * lh + pad * 2
+    x := win.width() - W - 8
+    y := win.height() - H - 8
+    if bx >= 0 {
+        if bx + bw / 2 > win.width() / 2 { x = 8 }
+        if by + bh / 2 > win.height() / 2 { y = 8 }
+    }
+    win.rect(x, y, W, H, mix(t.surface, t.background, 30))
+    win.rect(x, y, W, H, t.accent, fill=false)
+    win.clip(x, y, W, H)
+    ry := y + pad
+    for r in rows {
+        row: List = r
+        win.text(String(row[0]), x + pad, ry, t.muted, scale=t.scale, font=t.font)
+        vx := x + pad * 2 + lw
+        c: Int = row[2]
+        if c != -1 {
+            win.rect(vx, ry + 1, lh - 4, lh - 4, c)
+            win.rect(vx, ry + 1, lh - 4, lh - 4, t.border, fill=false)
+            vx = vx + lh + 4
+        }
+        win.text(String(row[1]), vx, ry, t.text, scale=t.scale, font=t.font)
+        ry = ry + lh
+    }
+    win.unclip()
+}

@@ -1,0 +1,129 @@
+// ui 1.40.0: the widget inspector (app.inspect()) — the widget under the
+// mouse, what the card says of it (its type, the theme styles naming it,
+// the style it was drawn with, its box), pinning and walking the tree,
+// the widgets not clicked meanwhile. Drawn headless; skipped (passes)
+// without SDL2.
+use window
+use ui
+use test
+
+struct Gauge : ui.Label {
+    define __init(self) -> void {
+        super().__init("gauge")
+    }
+}
+
+define _ev(kind: String, x: Int, y: Int) -> window.Event {
+    e := window.Event(kind)
+    e.x = x
+    e.y = y
+    e.button = 1
+    return e
+}
+
+define _key(app: ui.App, k: String, ctrl: Bool = false) -> void {
+    e := window.Event("key_down")
+    e.key = k
+    e.ctrl = ctrl
+    app.dispatch(e)
+}
+
+define _row(rows: List, label: String) -> String {
+    for r in rows {
+        row: List = r
+        if String(row[0]) == label { return String(row[1]) }
+    }
+    return "(no " + label + " row)"
+}
+
+define test_the_widget_under_the_mouse() -> void {
+    if not window.available() { return }
+    app := ui.App("inspector", 400, 300, headless=true)
+    clicks := [0]
+    save := ui.Button("Save", class_name="secondary", on_click=fn() { clicks[0] = clicks[0] + 1 })
+    note := ui.Label("note")
+    app.root = ui.Column([save, note])
+    app.theme.set_style("button.secondary", ui.Style(background=window.hex("#224466"), radius=3))
+    app.step()
+    app.inspect()
+    test.assert_true(app.inspecting())
+    cx := save.x + save.width / 2
+    cy := save.y + save.height / 2
+    app.dispatch(_ev("mouse_move", cx, cy))
+    test.assert_true(app.inspector.target == save)
+    // A click pins it — the button isn't clicked.
+    app.dispatch(_ev("mouse_down", cx, cy))
+    app.dispatch(_ev("mouse_up", cx, cy))
+    test.assert_eq(clicks[0], 0)
+    test.assert_true(app.inspector.pinned)
+    app.dispatch(_ev("mouse_move", note.x + 2, note.y + 2))
+    test.assert_true(app.inspector.target == save)          // (pinned: the mouse moved on)
+    rows := ui.inspect_rows(save, app.root, app.theme)
+    test.assert_eq(String((rows[0] as List)[0]), "Button")
+    test.assert_eq(String((rows[0] as List)[1]), "\"Save\"")
+    test.assert_eq(_row(rows, "styles"), "button, button.secondary (set)")
+    test.assert_eq(_row(rows, "background"), "#224466")
+    test.assert_eq(_row(rows, "radius"), "3")
+    test.assert_eq(_row(rows, "inside"), "Column")
+    test.assert_true(_row(rows, "box").startswith(String(save.x) + ", " + String(save.y) + "  " + String(save.width) + "×"))
+    test.assert_true(ui.inspect_text(save, app.root, app.theme).contains("styles: button, button.secondary (set)"))
+    // Drawn: the outline in the accent colour.
+    app.step()
+    test.assert_eq(app.win.pixel(save.x, save.y + save.height / 2), app.theme.accent % 16777216)
+    // Closed: the clicks are the button's again.
+    _key(app, "escape")
+    test.assert_false(app.inspecting())
+    app.dispatch(_ev("mouse_down", cx, cy))
+    app.dispatch(_ev("mouse_up", cx, cy))
+    test.assert_eq(clicks[0], 1)
+    app.close()
+}
+
+define test_walking_the_tree() -> void {
+    if not window.available() { return }
+    app := ui.App("inspector", 400, 300, headless=true)
+    a := ui.Label("a")
+    b := ui.Label("b")
+    row := ui.Row([a, b])
+    app.root = ui.Column([row, ui.Label("c")])
+    app.step()
+    app.inspect()
+    app.dispatch(_ev("mouse_down", a.x + 1, a.y + 1))
+    test.assert_true(app.inspector.target == a)
+    _key(app, "right")
+    test.assert_true(app.inspector.target == b)
+    _key(app, "right")
+    test.assert_true(app.inspector.target == b)              // (the last: stays)
+    _key(app, "up")
+    test.assert_true(app.inspector.target == row)
+    _key(app, "down")
+    test.assert_true(app.inspector.target == a)
+    test.assert_eq(ui.inspect_chain(app.root, a).length(), 3)  // Column › Row › a
+    // A right-click lets go: the mouse is followed again.
+    app.dispatch(_ev("mouse_down", b.x + 1, b.y + 1))
+    test.assert_true(app.inspector.pinned)
+    e := _ev("mouse_down", b.x + 1, b.y + 1)
+    e.button = 3
+    app.dispatch(e)
+    test.assert_false(app.inspector.pinned)
+    app.dispatch(_ev("mouse_move", a.x + 1, a.y + 1))
+    test.assert_true(app.inspector.target == a)
+    app.inspect(false)
+    test.assert_false(app.inspecting())
+    app.close()
+}
+
+define test_what_it_says() -> void {
+    if not window.available() { return }
+    app := ui.App("inspector", 400, 300, headless=true)
+    g := Gauge()
+    app.root = ui.Column([g])
+    app.step()
+    test.assert_eq(ui.inspect_name(g), "Gauge")             // (its own struct's name, not Label)
+    rows := ui.inspect_rows(g, app.root, app.theme)
+    test.assert_eq(String((rows[0] as List)[0]), "Gauge")
+    test.assert_eq(_row(rows, "styles"), "label")            // (the theme has no "label" style)
+    plain := ui.Canvas(on_draw=fn(win, x, y, w, h) { })
+    test.assert_eq(_row(ui.inspect_rows(plain, null, app.theme), "styles"), "(none: it draws its own look)")
+    app.close()
+}

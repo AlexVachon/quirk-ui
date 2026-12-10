@@ -67,6 +67,8 @@ Styles: `ui.Button("Save", style=ui.Style(background=, radius=6, hover=ui.Style(
   of them: `theme.set_style("button.danger", ...)` + `class_name="danger"`;
   `ui.styled(widget, style, class_name)` inline.
 Custom drawing: `ui.Canvas(on_draw=fn(win, x, y, w, h) => ...)`.
+The widget inspector: `app.inspect()` (or F12 with QUIRK_UI_INSPECT=1) — the
+  widget under the mouse, its type, theme style names, style, box.
 Animation: `app.animate(ms, fn(t) => ..., ease="out")`, `ui.lerp`, `ui.ease`.
 Icons in lists / tables: `ui.ListItem("name", icon="file.png")`.
 Drawn icons (sharp at any size): `ui.draw_icon(win, "plus", cx, cy, 16, ink)`
@@ -127,5 +129,6 @@ from .canvas use { Canvas }
 from .animation use { lerp, ease, Animation }
 from .app_parts use { Timer }
 from .app use { App }
+from .inspector use { Inspector, inspect_at, inspect_chain, inspect_name, inspect_rows, inspect_text }
 from .title_bar use { TitleBar }
 from .access use { AccessNode, AccessEvent, _a11y_focus_item }

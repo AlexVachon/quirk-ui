@@ -37,6 +37,8 @@ define style_for(w: Widget, kind: String, t: Theme, own: Style = null) -> Style 
     if own != null { fields = own.over(fields) }
     st = fields.over(st)
     if w.style != null { st = w.style.over(st) }
+    w._style_kind = kind                      // (for the inspector: what it was drawn as)
+    w._style_last = st
     return st
 }
 

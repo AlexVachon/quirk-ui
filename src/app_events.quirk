@@ -1,6 +1,7 @@
 // ui: App routing an event — to the popups, the title bar, the focused widget, the one under the mouse; the pointer it shows
 
 use window
+use sys
 from .util use { _popups }
 from .widget use { Widget }
 from .menus use { Menu }
@@ -12,6 +13,16 @@ define _app_route(self: App, e: window.Event) -> void {
     if k == "access" {
         self._access_do(e)
         return
+    }
+    if k == "key_down" and e.key == "f12" and not e.ctrl and not e.alt and not e.shift and sys.env("QUIRK_UI_INSPECT") == "1" {
+        self.inspect(self.inspector == null)
+        return
+    }
+    if self.inspector != null {
+        used := self.inspector.route(e, self._tree(), self.theme)
+        if self.inspector.closed { self.inspector = null }
+        self._dirty = true
+        if used { return }
     }
     if self.title_bar != null and (k == "focus" or k == "blur") { self.title_bar.active = k == "focus" }
     if k == "mouse_move" or k == "mouse_down" or k == "mouse_up" or k == "wheel" or k == "key_down" or k == "blur" {

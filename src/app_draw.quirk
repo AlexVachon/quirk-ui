@@ -61,6 +61,7 @@ define _app_draw(self: App) -> void {
             self._draw_tip(self._tip_text)
         }
     }
+    if self.inspector != null { self.inspector.draw(self.win, t, self._tree()) }
 }
 
 define _app_draw_tip(self: App, text: String) -> void {

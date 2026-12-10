@@ -55,6 +55,8 @@ struct Widget {
     font_size: Int           // its text's size in pixels (0: the theme's; another needs Theme.use_family / use_inter)
     style: Style             // how it looks, over the theme's style for its kind (null: the theme's)
     class_name: String       // its class in the theme's styles ("danger": "button.danger"; spaces between more)
+    _style_kind: String      // the kind its style was last found for (style_for: "button"; "": none) — the inspector's
+    _style_last: Style       // that style, merged (null: none)
     _a11y_label: String
     _a11y_id: Int
 
@@ -87,6 +89,8 @@ struct Widget {
         self.font_size = 0
         self.style = null
         self.class_name = ""
+        self._style_kind = ""
+        self._style_last = null
         self._a11y_label = ""
         self._a11y_id = 0
     }
