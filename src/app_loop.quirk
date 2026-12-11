@@ -1,9 +1,37 @@
 // ui: App's loop — one frame (step), run until the window closes, waiting for events or timers in between
 
 use window
+use sys
+use fs
 from .app use { App }
 
+// QUIRK_UI_FRAMES=1: each slow frame's times printed (=<file>: added to it —
+// a Windows app has no console). Read once.
+_frames_to: List = [null]
+
+define _frames_log() -> String {
+    if _frames_to[0] == null { _frames_to[0] = sys.env("QUIRK_UI_FRAMES") }
+    return String(_frames_to[0])
+}
+
+---
+A slow frame's times, logged: its work (the events to the draw) 8 ms or
+more, or all of it 33 or more (two of a 60 Hz screen's; `present` waits
+for the screen's refresh — vsync — so it isn't counted alone).
+---
+define _log_frame(log: String, n: Int, marks: List) -> void {
+    total := Int(marks[5]) - Int(marks[0])
+    work := Int(marks[4]) - Int(marks[0])
+    if work < 8 and total < 33 { return }
+    part := fn(i) => String(Int(marks[Int(i) + 1]) - Int(marks[Int(i)]))
+    line := "ui frame " + String(total) + " ms: events " + part(0) + " (" + String(n) + ") · timers " + part(1) +
+            " · layout " + part(2) + " · draw " + part(3) + " · present " + part(4)
+    if log == "1" { print(line) } else { fs.append_text(log, line + "\n") }
+}
+
 define _app_step(self: App, force: Bool = true) -> Bool {
+    log := _frames_log()
+    marks := log != "" ? [window.ticks()] : null
     events := self._pending
     self._pending = []
     for e in self.win.events() { events.append(e) }
@@ -21,6 +49,7 @@ define _app_step(self: App, force: Bool = true) -> Bool {
         self._dirty = true
     }
     if not self.win.is_open() { return false }
+    if marks != null { marks.append(window.ticks()) }
     self._run_timers()
     if not self.win.is_open() { return false }
     if self._anims.length() > 0 { self._dirty = true }
@@ -32,9 +61,16 @@ define _app_step(self: App, force: Bool = true) -> Bool {
     if not self.win.is_open() { return false }
     self._drew = false
     if not force and not self._dirty { return true }
+    if marks != null { marks.append(window.ticks()) }
     self.layout()
+    if marks != null { marks.append(window.ticks()) }
     self.draw()
+    if marks != null { marks.append(window.ticks()) }
     self.win.present()
+    if marks != null {
+        marks.append(window.ticks())
+        _log_frame(log, events.length(), marks)
+    }
     if self._pv_dir != "" { self._preview_frame() }
     self._a11y_sync()
     self._a11y_check()

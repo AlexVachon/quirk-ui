@@ -322,6 +322,16 @@ styles.button.hover.backgrond: not a style's field`), not ignored.
 colour) — its token kinds and its own (background, selection, cursor...);
 the names are the editor's to know, so here only their colours are checked.
 
+### Slow frames
+
+Run an app with `QUIRK_UI_FRAMES=1` and each slow frame prints what took
+its time (ms): the events handled (how many), timers and animations,
+layout, draw and present — `ui frame 41 ms: events 2 (1) · timers 0 ·
+layout 1 · draw 30 · present 8`. `QUIRK_UI_FRAMES=<file>` adds the lines to
+that file instead (a Windows app has no console). Slow: the frame's work
+(all but present, which waits for the screen's refresh) 8 ms or more, or
+the whole frame 33 ms or more.
+
 ### The widget inspector
 
 Which style names a widget answers to, and what it was drawn with:
