@@ -2163,6 +2163,15 @@ define test_drawn_icons() -> void {
     test.assert_true(app.win.pixel(20, 20) != 0)
     ui.draw_icon(app.win, "nope", 60, 20, 16, window.white())
     test.assert_eq(app.win.pixel(60, 20), 0)
+    // The gear: a top tooth inked, the hub's middle empty.
+    test.assert_true(ui.has_icon("gear"))
+    ui.draw_icon(app.win, "gear", 100, 40, 32, window.white())
+    tooth := false
+    for y in 24..32 {
+        if app.win.pixel(100, y) != 0 { tooth = true }
+    }
+    test.assert_true(tooth)
+    test.assert_eq(app.win.pixel(100, 40), 0)
     b := ui.Button("Commit", icon="check")
     plain := ui.Button("Commit")
     b.measure(app.theme)
