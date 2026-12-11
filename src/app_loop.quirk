@@ -4,6 +4,7 @@ use window
 use sys
 use fs
 from .app use { App }
+from .app_errors use { _app_failed }
 
 // QUIRK_UI_FRAMES=1: each slow frame's times printed (=<file>: added to it —
 // a Windows app has no console). Read once.
@@ -45,7 +46,11 @@ define _app_step(self: App, force: Bool = true) -> Bool {
     for ev in events {
         e: window.Event = ev
         if not self.win.is_open() { return false }
-        self.dispatch(e)
+        try {
+            self.dispatch(e)
+        } catch (err: Exception) {
+            if not _app_failed(self, err, "a " + e.kind) { throw err }
+        }
         self._dirty = true
     }
     if not self.win.is_open() { return false }
@@ -55,16 +60,25 @@ define _app_step(self: App, force: Bool = true) -> Bool {
     if self._anims.length() > 0 { self._dirty = true }
     self._run_animations()
     if self.on_frame != null {
-        self.on_frame()
+        try {
+            self.on_frame()
+        } catch (err: Exception) {
+            if not _app_failed(self, err, "on_frame") { throw err }
+        }
         self._dirty = true                      // (it may have changed anything)
     }
     if not self.win.is_open() { return false }
     self._drew = false
     if not force and not self._dirty { return true }
     if marks != null { marks.append(window.ticks()) }
-    self.layout()
-    if marks != null { marks.append(window.ticks()) }
-    self.draw()
+    try {
+        self.layout()
+        if marks != null { marks.append(window.ticks()) }
+        self.draw()
+    } catch (err: Exception) {
+        if not _app_failed(self, err, "drawing") { throw err }
+        if marks != null { while marks.length() < 4 { marks.append(window.ticks()) } }      // (layout threw: its mark too)
+    }
     if marks != null { marks.append(window.ticks()) }
     self.win.present()
     if marks != null {

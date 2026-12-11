@@ -48,6 +48,9 @@ struct App {
     focus: Widget
     on_frame: Callable
     on_key: Callable
+    on_error: Callable       // fn(error, what): an exception from a handler, timer, draw... — the app goes on (app_errors.quirk); null: thrown
+    _err_key: String         // the last one given to on_error, and when (the same again soon: not again)
+    _err_at: Int
     tooltip_delay: Int
     _capture: Widget
     _tip: Widget
@@ -98,6 +101,9 @@ struct App {
         self._pv_off = 0
         self._pv_n = 0
         self.inspector = null
+        self.on_error = null
+        self._err_key = ""
+        self._err_at = 0
         w := width
         h := height
         hl := headless

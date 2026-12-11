@@ -322,6 +322,21 @@ styles.button.hover.backgrond: not a style's field`), not ignored.
 colour) — its token kinds and its own (background, selection, cursor...);
 the names are the editor's to know, so here only their colours are checked.
 
+### When something throws
+
+An exception from a handler (a button's `on_click`, a key, a menu item), a
+timer, an animation, `on_frame`, the layout or the drawing ends the program
+— unless the app has `on_error`: then it's given there and the app goes on.
+
+```quirk
+app.on_error = fn(e, what) { show_error(String(what) + ": " + e.message) }
+```
+
+`what` says what was running: `"a mouse_up"`, `"a key_down"`, `"a timer"`,
+`"an animation"` (it stops), `"on_frame"`, `"drawing"` (the frame is still
+shown). The same exception again within 3 seconds isn't given again (a draw
+that throws every frame). Leave it unset in tests: they fail on it.
+
 ### Slow frames
 
 Run an app with `QUIRK_UI_FRAMES=1` and each slow frame prints what took

@@ -1,0 +1,87 @@
+// ui 1.43.0: the safety net — with on_error, an exception from a click's
+// handler, a timer, on_frame or the drawing is given to it (with what was
+// running) and the app goes on; the same one again soon isn't given twice.
+// Without on_error it's thrown as before. Headless; skipped without SDL2.
+use window
+use ui
+use test
+
+struct Broken : ui.Label {
+    define __init(self) -> void {
+        super().__init("broken")
+    }
+
+    define draw(self, win: window.Window, t: ui.Theme) -> void {
+        throw ValueError("can't draw")
+    }
+}
+
+define _click(app: ui.App, w: ui.Widget) -> void {
+    for kind in ["mouse_down", "mouse_up"] {
+        e := window.Event(String(kind))
+        e.x = w.x + 2
+        e.y = w.y + 2
+        e.button = 1
+        e.clicks = 1
+        app._pending.append(e)
+    }
+    app.step()
+}
+
+define test_handler_error_given_to_on_error() -> void {
+    if not window.available() { return }
+    app := ui.App("errors", 300, 200, headless=true)
+    got := []
+    app.on_error = fn(e, what) {
+        err: Exception = e
+        got.append(String(what) + ": " + err.type + ": " + err.message)
+    }
+    boom := ui.Button("Boom", on_click=fn() { throw ValueError("no luck") })
+    count := 0
+    fine := ui.Button("Fine", on_click=fn() { count = count + 1 })
+    app.root = ui.Column([boom, fine], padding=8)
+    app.layout()
+    _click(app, boom)
+    test.assert_eq(got, ["a mouse_up: ValueError: no luck"])
+    // The app goes on: another button works.
+    _click(app, fine)
+    test.assert_eq(count, 1)
+    // The same one again at once: not given again.
+    _click(app, boom)
+    test.assert_eq(got.length(), 1)
+    // A timer that throws: given, the other timers still run.
+    ran := []
+    app.after(0, fn() { throw KeyError("gone") })
+    app.after(0, fn() { ran.append("second") })
+    app.step()
+    test.assert_eq(got[1], "a timer: KeyError: gone")
+    test.assert_eq(ran, ["second"])
+    // on_frame, then a widget whose drawing throws: the frame is still shown.
+    app.on_frame = fn() { throw ValueError("frame") }
+    app.step()
+    test.assert_eq(got[2], "on_frame: ValueError: frame")
+    app.on_frame = null
+    app.root = ui.Column([Broken()], padding=8)
+    app.step()
+    test.assert_eq(got[3], "drawing: ValueError: can't draw")
+    test.assert_true(app.step())
+    test.assert_eq(got.length(), 4)
+    app.close()
+}
+
+// No on_error: thrown, as before.
+define test_no_on_error_throws() -> void {
+    if not window.available() { return }
+    app := ui.App("errors", 300, 200, headless=true)
+    boom := ui.Button("Boom", on_click=fn() { throw ValueError("no luck") })
+    app.root = ui.Column([boom], padding=8)
+    app.layout()
+    thrown := ""
+    try {
+        _click(app, boom)
+    } catch (e: Exception) {
+        thrown = e.message
+    }
+    test.assert_eq(thrown, "no luck")
+    app.close()
+}

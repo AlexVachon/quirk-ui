@@ -6,6 +6,7 @@ from .widget use { Widget }
 from .animation use { Animation }
 from .app_parts use { Timer, _list_has }
 from .app use { App }
+from .app_errors use { _app_failed }
 
 define _app_run_timers(self: App) -> void {
     if self._timers.length() == 0 { return }
@@ -15,7 +16,11 @@ define _app_run_timers(self: App) -> void {
         t: Timer = x
         if not t.active { continue }
         if now >= t.due {
-            t.action()
+            try {
+                t.action()
+            } catch (err: Exception) {
+                if not _app_failed(self, err, "a timer") { throw err }
+            }
             if t.interval > 0 and t.active {
                 t.due = now + t.interval
             } else {
@@ -80,7 +85,11 @@ define _app_run_animations(self: App) -> void {
     live := []
     for a in self._anims {
         an: Animation = a
-        if an._tick(now) { live.append(an) }
+        try {
+            if an._tick(now) { live.append(an) }
+        } catch (err: Exception) {
+            if not _app_failed(self, err, "an animation") { throw err }       // (it stops)
+        }
     }
     self._anims = live
 }

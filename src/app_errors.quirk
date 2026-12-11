@@ -1,0 +1,33 @@
+// ui: App's safety net — an exception from an event's handler (a button's
+// on_click, a key, a menu item), a timer, an animation, on_frame, the layout
+// or the drawing: given to `app.on_error(error, what)` and the app goes on,
+// instead of the program ending (an IDE closing on one click). No on_error:
+// thrown, as before (a test still fails on it).
+
+use window
+from .app use { App }
+
+---
+`err` was raised while `what` ("a mouse_down", "a timer", "drawing"...):
+to on_error — true, the app goes on; the same one again within 3 s isn't
+given again (a draw that throws every frame). No on_error: false (the
+caller throws it).
+---
+define _app_failed(self: App, err: Exception, what: String) -> Bool {
+    if self.on_error == null { return false }
+    key := what + "|" + err.type + "|" + err.message
+    now := window.ticks()
+    if key == self._err_key and now - self._err_at < 3000 {
+        self._err_at = now
+        return true
+    }
+    self._err_key = key
+    self._err_at = now
+    try {
+        self.on_error(err, what)
+    } catch (e2: Exception) {
+        e2.print_traceback()                 // (on_error itself failed: said, not thrown)
+    }
+    self._dirty = true
+    return true
+}
