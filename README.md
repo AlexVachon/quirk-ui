@@ -58,6 +58,8 @@ Enter / Escape, Left / Right between menus. A `shortcut` ("Ctrl+S",
 "Ctrl+Shift+N", "F5", "Delete"; Ctrl is also Cmd) runs its item from
 anywhere in the window — menu bar items always, a right-click menu's
 while its widget has the focus. `app.on_key` sees every key first.
+`app.on_focus = fn(focused) { ... }` is told when the window gains or
+loses the keyboard focus (the user came back to it: something to refresh).
 `MenuItem(..., bound=false)` only shows its shortcut (the focused widget
 handles that key itself — Ctrl+Z in an editor, not the menu).
 A right-click on a `TreeView` / `ListView` row selects it (without

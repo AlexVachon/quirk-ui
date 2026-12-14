@@ -25,6 +25,7 @@ define _app_route(self: App, e: window.Event) -> void {
         if used { return }
     }
     if self.title_bar != null and (k == "focus" or k == "blur") { self.title_bar.active = k == "focus" }
+    if (k == "focus" or k == "blur") and self.on_focus != null { self.on_focus(k == "focus") }
     if k == "mouse_move" or k == "mouse_down" or k == "mouse_up" or k == "wheel" or k == "key_down" or k == "blur" {
         if k == "mouse_move" {
             self._mx = e.x

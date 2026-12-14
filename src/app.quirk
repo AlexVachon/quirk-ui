@@ -30,6 +30,8 @@ A window showing a widget tree. Set `root`, then `run()`.
   `on_key`    — optional `fn(e)` called for every key press, before the
                 focused widget sees it (shortcuts: `if e.ctrl and e.key == "s"`);
                 returning true keeps the key from the focused widget
+  `on_focus`  — optional `fn(focused)`: the window gained (true) or lost
+                (false) the keyboard focus — the user came back to it
 `step()` runs one frame yourself (custom loops, tests).
 
 The window: `resizable` (true), `title_bar` (false; true: one drawn by
@@ -48,6 +50,7 @@ struct App {
     focus: Widget
     on_frame: Callable
     on_key: Callable
+    on_focus: Callable       // fn(focused: Bool): the window gained / lost the keyboard focus
     on_error: Callable       // fn(error, what): an exception from a handler, timer, draw... — the app goes on (app_errors.quirk); null: thrown
     _err_key: String         // the last one given to on_error, and when (the same again soon: not again)
     _err_at: Int
@@ -151,6 +154,7 @@ struct App {
         self._tip_shown = false
         self.on_frame = null
         self.on_key = null
+        self.on_focus = null
         self._closing = []
         self._closing_soon = []
         self.win.on_close = fn() { self._about_to_close() }

@@ -1,0 +1,24 @@
+// ui 1.45.0: app.on_focus — told when the window gains (true) or loses
+// (false) the keyboard focus, through the loop like any event. Headless;
+// skipped without SDL2.
+use window
+use ui
+use test
+
+define test_on_focus_is_told() -> void {
+    if not window.available() { return }
+    app := ui.App("focus", 200, 100, headless=true)
+    app.root = ui.Label("x")
+    seen := []
+    app.on_focus = fn(f) { seen.append(Bool(f)) }
+    app._pending.append(window.Event("blur"))
+    app._pending.append(window.Event("focus"))
+    app.step()
+    test.assert_eq(seen, [false, true])
+    // Not set: nothing (and no error).
+    app.on_focus = null
+    app._pending.append(window.Event("focus"))
+    app.step()
+    test.assert_eq(seen.length(), 2)
+    app.close()
+}
