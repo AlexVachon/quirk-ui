@@ -343,7 +343,10 @@ Run an app with `QUIRK_UI_FRAMES=1` and each slow frame prints what took
 its time (ms): the events handled (how many), timers and animations,
 layout, draw and present — `ui frame 41 ms: events 2 (1) · timers 0 ·
 layout 1 · draw 30 · present 8`. `QUIRK_UI_FRAMES=<file>` adds the lines to
-that file instead (a Windows app has no console). Slow: the frame's work
+that file instead (a Windows app has no console). The first line says what
+draws the window — `ui frames: renderer direct3d11 · scale 1.5 · 2880x1700
+pixels`; a renderer marked `(software)` (or `software`) means no GPU driver
+was found and everything is drawn by the processor. Slow: the frame's work
 (all but present, which waits for the screen's refresh) 8 ms or more, or
 the whole frame 33 ms or more.
 

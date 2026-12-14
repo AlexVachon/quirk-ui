@@ -1,0 +1,26 @@
+// ui 1.44.0: QUIRK_UI_FRAMES's log — a slow frame's times, the first one
+// after a line saying what draws the window (its renderer, scale, size):
+// a frame slow on one machine and not on another, the renderer may be why
+// (a software one: no GPU driver). Headless; skipped without SDL2.
+use window
+use fs
+use test
+from ui.app_loop use { _log_frame }
+
+define test_log_says_what_draws_the_window_first() -> void {
+    if not window.available() { return }
+    w := window.open("frames", 120, 80, headless=true)
+    log := fs.join(fs.temp_dir(), "ui_frames_test.log")
+    if fs.exists(log) { fs.remove(log) }
+    _log_frame(log, 1, [0, 1, 1, 2, 3, 4], w)            // (fast: not logged)
+    test.assert_false(fs.exists(log))
+    _log_frame(log, 2, [0, 2, 2, 3, 40, 45], w)
+    _log_frame(log, 1, [0, 1, 1, 2, 50, 52], w)
+    lines := fs.read_text(log).trim().lines()
+    test.assert_eq(lines.length(), 3)
+    test.assert_eq(lines[0], "ui frames: renderer software · scale 1.0 · 120x80 pixels")
+    test.assert_eq(lines[1], "ui frame 45 ms: events 2 (2) · timers 0 · layout 1 · draw 37 · present 5")
+    test.assert_true(lines[2].startswith("ui frame 52 ms:"))
+    fs.remove(log)
+    w.close()
+}

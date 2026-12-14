@@ -9,6 +9,7 @@ from .app_errors use { _app_failed }
 // QUIRK_UI_FRAMES=1: each slow frame's times printed (=<file>: added to it —
 // a Windows app has no console). Read once.
 _frames_to: List = [null]
+_frames_said: List = [false]     // (what draws the window: said once, first)
 
 define _frames_log() -> String {
     if _frames_to[0] == null { _frames_to[0] = sys.env("QUIRK_UI_FRAMES") }
@@ -20,13 +21,21 @@ A slow frame's times, logged: its work (the events to the draw) 8 ms or
 more, or all of it 33 or more (two of a 60 Hz screen's; `present` waits
 for the screen's refresh — vsync — so it isn't counted alone).
 ---
-define _log_frame(log: String, n: Int, marks: List) -> void {
+define _log_frame(log: String, n: Int, marks: List, win: window.Window) -> void {
     total := Int(marks[5]) - Int(marks[0])
     work := Int(marks[4]) - Int(marks[0])
     if work < 8 and total < 33 { return }
     part := fn(i) => String(Int(marks[Int(i) + 1]) - Int(marks[Int(i)]))
     line := "ui frame " + String(total) + " ms: events " + part(0) + " (" + String(n) + ") · timers " + part(1) +
             " · layout " + part(2) + " · draw " + part(3) + " · present " + part(4)
+    if not Bool(_frames_said[0]) {
+        _frames_said[0] = true
+        _log_line(log, "ui frames: renderer " + win.renderer() + " · scale " + String(win.scale()) + " · " + String(win.width()) + "x" + String(win.height()) + " pixels")
+    }
+    _log_line(log, line)
+}
+
+define _log_line(log: String, line: String) -> void {
     if log == "1" { print(line) } else { fs.append_text(log, line + "\n") }
 }
 
@@ -83,7 +92,7 @@ define _app_step(self: App, force: Bool = true) -> Bool {
     self.win.present()
     if marks != null {
         marks.append(window.ticks())
-        _log_frame(log, events.length(), marks)
+        _log_frame(log, events.length(), marks, self.win)
     }
     if self._pv_dir != "" { self._preview_frame() }
     self._a11y_sync()
