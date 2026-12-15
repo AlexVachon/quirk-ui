@@ -1,0 +1,83 @@
+// ui 1.46.0: a status bar's sections as buttons — clickable(i, action,
+// tip): a click runs it, its tooltip, a hand pointer, lit under the mouse;
+// the other sections stay text. Headless; skipped without SDL2.
+use window
+use ui
+use test
+
+define _click(app: ui.App, x: Int, y: Int) -> void {
+    d := window.Event("mouse_down")
+    d.x = x
+    d.y = y
+    d.button = 1
+    app.dispatch(d)
+    u := window.Event("mouse_up")
+    u.x = x
+    u.y = y
+    u.button = 1
+    app.dispatch(u)
+}
+
+// The middle of section `i` as drawn last.
+define _mid(status: ui.StatusBar, i: Int) -> Int {
+    for x in status._spans {
+        s: List = x
+        if Int(s[0]) == i { return (Int(s[1]) + Int(s[2])) / 2 }
+    }
+    return -1
+}
+
+define test_clickable_sections() -> void {
+    if not window.available() { return }
+    app := ui.App("status", 500, 200, headless=true)
+    hits := []
+    status := ui.StatusBar(["folder", "Ln 1, Col 1", "Python 3.12.3 ('.venv')", ""])
+    status.clickable(2, fn() { hits.append("python") }, tip="Select Python Interpreter")
+    status.clickable(0, fn() { hits.append("folder") })
+    app.root = ui.Column([ui.Spacer(), status], spacing=0)
+    app.layout()
+    app.draw()
+    y := status.y + status.height / 2
+    _click(app, _mid(status, 2), y)
+    test.assert_eq(hits, ["python"])
+    _click(app, _mid(status, 0), y)
+    test.assert_eq(hits, ["python", "folder"])
+    _click(app, _mid(status, 1), y)                                       // (Ln / Col: text only)
+    test.assert_eq(hits.length(), 2)
+    test.assert_eq(status.tooltip_at(_mid(status, 2), y), "Select Python Interpreter")
+    test.assert_eq(status.tooltip_at(_mid(status, 1), y), "")
+    test.assert_eq(status.pointer_at(_mid(status, 2), y), "hand")
+    test.assert_eq(status.pointer_at(_mid(status, 1), y), "")
+    // An empty section isn't a button; a cleared one is plain text again.
+    status.clickable(3, fn() { hits.append("empty") })
+    test.assert_eq(status.section_at(status.x + status.width - 4, y), -1)
+    status.clickable(2, null)
+    _click(app, _mid(status, 2), y)
+    test.assert_eq(hits.length(), 2)
+    test.assert_eq(status.tooltip_at(_mid(status, 2), y), "")
+    app.close()
+}
+
+define test_lit_under_the_mouse() -> void {
+    if not window.available() { return }
+    app := ui.App("status", 500, 200, headless=true)
+    status := ui.StatusBar(["folder", "Python"])
+    status.clickable(1, fn() { })
+    app.root = ui.Column([ui.Spacer(), status], spacing=0)
+    app.layout()
+    app.draw()
+    s: List = status._spans[1]
+    px := Int(s[1]) + 1                                                    // (inside it, not on its text)
+    y := status.y + 2
+    plain := app.win.pixel(px, y)
+    m := window.Event("mouse_move")
+    m.x = px
+    m.y = y
+    app.dispatch(m)
+    app.win._mx = px                                                       // (what win.mouse() says: a real event's)
+    app.win._my = y
+    app.draw()
+    test.assert_true(status.hovered)
+    test.assert_true(app.win.pixel(px, y) != plain, "lit")
+    app.close()
+}

@@ -175,6 +175,8 @@ A strip of text sections along the bottom of a window:
 free space; the others are right-aligned. `set(i, text)` changes one.
 `lead`: a coloured item at the left edge, a button (`on_lead()` on a
 click, `lead_tip` its tooltip) — VS Code's remote indicator.
+`clickable(i, action, tip)`: section `i` a button too (VS Code's
+language / interpreter items): lit under the mouse, a hand pointer.
 Its style ("status_bar"): `background`, `color` the sections,
 `border_color` its top line and the lines between; part "lead"
 (`background` — the accent unless set —, `color`, `hover`).
@@ -185,6 +187,9 @@ struct StatusBar : Widget {
     on_lead: Callable
     lead_tip: String
     _lead_w: Int
+    clicks: Map              // section index -> fn(): a click on it (clickable())
+    tips: Map                // section index -> its tooltip
+    _spans: List             // [index, x from, x to] of each section drawn last
     define access_role(self) -> String {
         return "status"
     }
@@ -207,6 +212,34 @@ struct StatusBar : Widget {
         self.lead_tip = lead_tip
         self._lead_w = 0
         self.takes_clicks = true
+        self.clicks = {}
+        self.tips = {}
+        self._spans = []
+    }
+
+    ---
+    Section `i` a button: `action()` on a click, `tip` its tooltip (null
+    action: a plain section again).
+    ---
+    define clickable(self, i: Int, action: Callable, tip: String = "") -> void {
+        if action == null {
+            self.clicks.remove(String(i))
+            self.tips.remove(String(i))
+            return
+        }
+        self.clicks[String(i)] = action
+        self.tips[String(i)] = tip
+    }
+
+    --- The clickable section with text under (px, py) (-1: none). ---
+    define section_at(self, px: Int, py: Int) -> Int {
+        if py < self.y or py >= self.y + self.height { return -1 }
+        for x in self._spans {
+            s: List = x
+            i: Int = s[0]
+            if px >= Int(s[1]) and px < Int(s[2]) and self.clicks.has(String(i)) and self.get(i) != "" { return i }
+        }
+        return -1
     }
 
     define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
@@ -230,12 +263,26 @@ struct StatusBar : Widget {
             if self.on_lead != null { self.on_lead() }
             return true
         }
+        if e.kind == "mouse_down" and e.button == 1 {
+            i := self.section_at(e.x, e.y)
+            if i >= 0 {
+                action: Callable = self.clicks[String(i)]
+                action()
+                return true
+            }
+        }
         return e.kind == "mouse_up"
     }
 
     define tooltip_at(self, px: Int, py: Int) -> String {
         if self._on_lead(px, py) and self.lead_tip != "" { return self.lead_tip }
+        i := self.section_at(px, py)
+        if i >= 0 and String(self.tips[String(i)]) != "" { return String(self.tips[String(i)]) }
         return self.tooltip
+    }
+
+    define pointer_at(self, px: Int, py: Int) -> String {
+        return self._on_lead(px, py) or self.section_at(px, py) >= 0 ? "hand" : ""
     }
 
     --- Change section `i`'s text (adds sections as needed). ---
@@ -281,14 +328,22 @@ struct StatusBar : Widget {
             win.text(self.lead, self.x + t.char_w(), ty, _set_or(now.color, lead_ink), scale=t.scale, font=t.font)
             lx = self.x + self._lead_w
         }
+        m := win.mouse()
+        under := self.hovered ? self.section_at(m.0, m.1) : -1          // (from the last frame's spans)
+        self._spans = []
         if self.sections.length() == 0 { return }
-        win.text(self.get(0), lx + t.char_w(), ty, ink, scale=t.scale, font=t.font)
+        x0 := lx + t.char_w()
+        self._spans.append([0, x0 - t.char_w() / 2, x0 + t.text_w(self.get(0)) + t.char_w() / 2])
+        if under == 0 { win.rect(x0 - t.char_w() / 2, self.y + 1, t.text_w(self.get(0)) + t.char_w(), self.height - 1, mix(_set_or(st.background, t.surface), t.text, 12)) }
+        win.text(self.get(0), x0, ty, ink, scale=t.scale, font=t.font)
         rx := self.x + self.width - t.char_w()
         i := self.sections.length() - 1
         while i >= 1 {
             text := self.get(i)
             tw := t.text_w(text)
             rx = rx - tw
+            self._spans.append([i, rx - t.char_w() / 2, rx + tw + t.char_w() / 2])
+            if under == i { win.rect(rx - t.char_w() / 2, self.y + 1, tw + t.char_w(), self.height - 1, mix(_set_or(st.background, t.surface), t.text, 12)) }
             win.text(text, rx, ty, ink, scale=t.scale, font=t.font)
             rx = rx - t.char_w()
             win.rect(rx, self.y + 4, 1, self.height - 8, lines)
