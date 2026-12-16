@@ -56,3 +56,62 @@ define test_app_when_closing() -> void {
     app.close()
     test.assert_eq(seen, ["closing 220 [30, 40]", "closed false"])
 }
+
+// ui 1.47.0: fade= — headless (no opacity to set) it just shows: nothing
+// waits, closing doesn't block.
+define test_app_fade_headless() -> void {
+    if not window.available() { return }
+    app := ui.App("fade", 200, 100, headless=true, fade=150)
+    test.assert_false(app._fade_ok)
+    app.root = ui.Column([ui.Label("hi")])
+    app.step()
+    test.assert_eq(app._opacity, 1.0)
+    t0 := window.ticks()
+    app.close()
+    test.assert_true(window.ticks() - t0 < 100)
+}
+
+// Where it can fade: invisible until the first frame, then in over `fade`
+// ms; closing fades out from where it got to, and only then closes.
+define test_app_fade_in_and_out() -> void {
+    if not window.available() { return }
+    app := ui.App("fade", 200, 100, headless=true)
+    app.fade = 60
+    app._fade_ok = true                  // (as if the system could)
+    app._fade_in_pending = true
+    app._opacity = 0.0
+    app.root = ui.Column([ui.Label("hi")])
+    app.step()
+    test.assert_false(app._fade_in_pending)
+    test.assert_true(app._opacity < 0.5)
+    t0 := window.ticks()
+    while app._opacity < 1.0 and window.ticks() - t0 < 1000 {
+        window.sleep(10)
+        app.step()
+    }
+    test.assert_eq(app._opacity, 1.0)
+    test.assert_true(window.ticks() - t0 >= 50)
+    seen := []
+    app.when_closing(fn() { seen.append(app._opacity) })     // (read before it fades)
+    t1 := window.ticks()
+    app.close()
+    test.assert_eq(seen, [1.0])
+    test.assert_eq(app._opacity, 0.0)
+    test.assert_true(window.ticks() - t1 >= 50)
+}
+
+// fade set to 0 before the first frame: shown at once.
+define test_app_fade_turned_off_before_showing() -> void {
+    if not window.available() { return }
+    app := ui.App("fade", 200, 100, headless=true)
+    app._fade_ok = true
+    app._fade_in_pending = true
+    app._opacity = 0.0
+    app.fade = 0
+    app.root = ui.Column([ui.Label("hi")])
+    app.step()
+    test.assert_eq(app._opacity, 1.0)
+    t0 := window.ticks()
+    app.close()
+    test.assert_true(window.ticks() - t0 < 50)
+}

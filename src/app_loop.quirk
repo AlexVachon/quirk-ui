@@ -5,6 +5,7 @@ use sys
 use fs
 from .app use { App }
 from .app_errors use { _app_failed }
+from .app_fade use { _app_fade_in }
 
 // QUIRK_UI_FRAMES=1: each slow frame's times printed (=<file>: added to it —
 // a Windows app has no console). Read once.
@@ -99,6 +100,7 @@ define _app_step(self: App, force: Bool = true) -> Bool {
     self._a11y_check()
     self._dirty = false
     self._drew = true
+    _app_fade_in(self)
     return true
 }
 

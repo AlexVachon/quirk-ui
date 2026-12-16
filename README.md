@@ -216,7 +216,10 @@ what's under one in a Stack still gets the clicks around it.
 window; `title_bar=true` draws ui's own title bar. Window options:
 `min_width=`, `min_height=`, `max_width=`, `max_height=` (how far it can be
 resized), `maximized=`, `fullscreen=`, `always_on_top=`, `icon=` (an image
-file). Later, `app.win` is the `window.Window`: `set_size`, `move`,
+file), `fade=` (ms: invisible until the first frame is drawn — no blank
+window while the app builds — then faded in, and faded out as it closes;
+`app.fade` changes it, 0 turns it off; where the system can't make a
+window see-through it just shows). Later, `app.win` is the `window.Window`: `set_size`, `move`,
 `center`, `set_fullscreen`, `set_always_on_top`... `app.when_closing(fn)`
 runs just before the window closes (its size and place readable: open
 there next time), `app.when_closed(fn)` after (free what you loaded). Set `root`, then `run(fps=60)`. `app.on_frame = fn() { ... }`

@@ -20,6 +20,7 @@ from .app_timers use { _app_run_timers, _app_next_wake, _app_run_animations }
 from .app_preview use { _app_preview_start, _app_preview_frame, _app_preview_events }
 from .app_draw use { _app_layout_once, _app_draw, _app_draw_tip, _app_refresh_tip }
 from .app_loop use { _app_step, _app_run }
+from .app_fade use { _app_fade_open, _app_fade_out }
 
 ---
 A window showing a widget tree. Set `root`, then `run()`.
@@ -37,7 +38,11 @@ A window showing a widget tree. Set `root`, then `run()`.
 The window: `resizable` (true), `title_bar` (false; true: one drawn by
 ui, the system's hidden), `min_width` / `min_height` / `max_width` / `max_height` (how far
 the user can resize it; 0: no limit), `maximized`, `fullscreen`,
-`always_on_top`, `icon` (an image file). Later, through `app.win`:
+`always_on_top`, `icon` (an image file), `fade` (ms: the window fades in
+once its first frame is drawn — invisible until then, so no blank window
+while the app builds — and out as it closes; 0, the default: no fading.
+`app.fade` can change it until then; where the system can't make a window
+see-through, it just shows). Later, through `app.win`:
 `set_size`, `move`, `center`, `set_fullscreen`... (window's Window).
 @example
 app := ui.App("Notes", 900, 600, min_width=480, min_height=320, icon="icon.png")
@@ -93,10 +98,15 @@ struct App {
     _pv_off: Int             // how much of <folder>/events was read
     _pv_n: Int               // frames written
     inspector: Inspector     // the widget inspector while it's open (inspect()), else null
+    fade: Int                // ms the window fades in (first frame) and out (closing); 0: no fading
+    _fade_ok: Bool           // its opacity can be set (opened with fade > 0, not headless)
+    _fade_in_pending: Bool   // invisible until the first frame is presented
+    _opacity: Double
+    _fade_timer: Timer       // the fade-in's, while it runs
 
     define __init(self, title: String, width: Int, height: Int, theme: Theme = null, resizable: Bool = true, headless: Bool = false, title_bar: Bool = false,
                   min_width: Int = 0, min_height: Int = 0, max_width: Int = 0, max_height: Int = 0,
-                  maximized: Bool = false, fullscreen: Bool = false, always_on_top: Bool = false, icon: String = "") -> void {
+                  maximized: Bool = false, fullscreen: Bool = false, always_on_top: Bool = false, icon: String = "", fade: Int = 0) -> void {
         // Previewed (an IDE's live view): no window of its own, at the
         // view's size; each frame drawn goes to <folder>/frame.bmp, the
         // view's mouse and keys come from <folder>/events.
@@ -132,6 +142,7 @@ struct App {
                                maximized=maximized and not pv, fullscreen=fullscreen and not pv,
                                always_on_top=always_on_top and not pv)
         if icon != "" { self.win.set_icon(icon) }
+        _app_fade_open(self, fade)
         self.root = Column([])
         self.title_bar = null
         self._frame = null
@@ -337,6 +348,7 @@ struct App {
             f: Callable = x
             f()
         }
+        _app_fade_out(self)
     }
 
     // Closed: its when_closed actions (once), then the theme's fonts.

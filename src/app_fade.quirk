@@ -1,0 +1,74 @@
+// ui: App's window fading in when it first shows and out when it closes
+
+use window
+from .animation use { ease }
+from .app_parts use { Timer }
+from .app use { App }
+
+// Opened with fade= (and the system can set its opacity): invisible until
+// the first frame is presented — no blank window while the app builds.
+define _app_fade_open(self: App, fade: Int) -> void {
+    self.fade = fade
+    self._fade_ok = false
+    self._fade_in_pending = false
+    self._opacity = 1.0
+    self._fade_timer = null
+    if fade <= 0 or self._pv_dir != "" { return }
+    if self.win.set_opacity(0.0) {
+        self._fade_ok = true
+        self._fade_in_pending = true
+        self._opacity = 0.0
+    }
+}
+
+define _app_set_opacity(self: App, o: Double) -> void {
+    self._opacity = o
+    self.win.set_opacity(o)
+}
+
+// After the first frame is presented: fade in over `fade` ms (0 by then:
+// shown at once).
+define _app_fade_in(self: App) -> void {
+    if not self._fade_in_pending { return }
+    self._fade_in_pending = false
+    if self.fade <= 0 {
+        _app_set_opacity(self, 1.0)
+        return
+    }
+    start := window.ticks()
+    from_o := self._opacity
+    self._fade_timer = self.every(15, fn() {
+        t := (window.ticks() - start).to_float() / self.fade.to_float()
+        if t >= 1.0 {
+            _app_set_opacity(self, 1.0)
+            tm: Timer = self._fade_timer
+            tm.cancel()
+            self._fade_timer = null
+            return
+        }
+        _app_set_opacity(self, from_o + (1.0 - from_o) * ease("out", t))
+    })
+}
+
+// Just before the window closes (its place already read): fade out over
+// `fade` ms, from wherever a fade-in got to. It blocks — the app is ending.
+define _app_fade_out(self: App) -> void {
+    if not self._fade_ok or self.fade <= 0 or not self.win.is_open() { return }
+    if self._fade_timer != null {
+        tm: Timer = self._fade_timer
+        tm.cancel()
+        self._fade_timer = null
+    }
+    from_o := self._opacity
+    if from_o <= 0.0 { return }
+    span := (self.fade.to_float() * from_o).to_int()      // (half shown: half as long)
+    if span <= 0 { return }
+    start := window.ticks()
+    while true {
+        t := (window.ticks() - start).to_float() / span.to_float()
+        if t >= 1.0 { break }
+        _app_set_opacity(self, from_o * (1.0 - ease("in", t)))
+        window.sleep(10)
+    }
+    _app_set_opacity(self, 0.0)
+}
