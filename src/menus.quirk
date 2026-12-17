@@ -14,7 +14,9 @@ from .look use { style_for, part_for }
 ---
 One entry of a `ui.Menu`: `text`, `on_click` (no arguments), an optional
 `shortcut` label shown on the right (just text — bind the keys yourself
-with `app.on_key`), and `enabled`. `ui.MenuItem("-")` is a separator.
+with `app.on_key`), and `enabled`. `detail`: a second, dimmer line under
+the text (what it's for); `checked`: a ✓ before it (the one in force).
+`ui.MenuItem("-")` is a separator.
 ---
 struct MenuItem {
     text: String
@@ -22,13 +24,18 @@ struct MenuItem {
     shortcut: String
     enabled: Bool
     bound: Bool              // false: the shortcut is only shown (the focused widget handles that key)
+    detail: String           // a second, dimmer line ("": none)
+    checked: Bool            // a ✓ before the text
 
-    define __init(self, text: String, on_click: Callable = null, shortcut: String = "", enabled: Bool = true, bound: Bool = true) -> void {
+    define __init(self, text: String, on_click: Callable = null, shortcut: String = "", enabled: Bool = true, bound: Bool = true,
+                  detail: String = "", checked: Bool = false) -> void {
         self.text = text
         self.on_click = on_click
         self.shortcut = shortcut
         self.enabled = enabled
         self.bound = bound
+        self.detail = detail
+        self.checked = checked
     }
 
     --- True for a separator line. ---
@@ -67,9 +74,11 @@ struct MenuItem {
 A list of `ui.MenuItem`s that pops up: under a `ui.MenuBar` title, or
 where the user right-clicks a widget whose `context_menu` it is
 (`menu.open_at(x, y)` from code). Click an item, or Up / Down and Enter;
-Escape closes it. Its style ("menu"): `background`, `border_color`;
+Escape closes it. `min_width`: at least this wide (a menu opened under a
+button: as wide as it — `open_under`). `on_dismiss`: told when it
+closes without an item picked. Its style ("menu"): `background`, `border_color`;
 parts "item" (`color`, `hover`: the lit one — the accent unless set —,
-`disabled`), "shortcut" (`color`, `hover`), "separator" (`color`),
+`disabled`), "shortcut" (`color`, `hover`; also an item's `detail`), "separator" (`color`),
 "shadow" (`background`).
 ---
 struct Menu : Widget {
@@ -81,6 +90,12 @@ struct Menu : Widget {
     _py: Int
     _pw: Int
     _ph: Int
+    _line: Int               // the theme's line height when last drawn (rows with a detail: two lines)
+    min_width: Int
+    on_dismiss: Callable     // fn(): closed without an item picked (Escape, a click elsewhere)
+    _flip_y: Int             // open_under: the top of what it's under (-1: open_at)
+    _right: Int              // open_under: the right edge of what it's under (-1: open_at)
+    _picking: Bool
     define access_action(self, action: String, value: String, node: AccessNode) -> Bool {
         if action != "invoke" or node.index < 0 { return false }
         self.activate(node.index)
@@ -99,7 +114,8 @@ struct Menu : Widget {
             k = k + 1
             if mi.is_separator() { continue }
             node := AccessNode("menuitem", mi.text)._item(self, k)
-            node.description = mi.shortcut
+            node.description = mi.detail != "" ? mi.detail : mi.shortcut
+            if mi.checked { node.states.append("checked") }
             if not mi.enabled { node.states.append("disabled") }
             out.append(node)
         }
@@ -116,6 +132,12 @@ struct Menu : Widget {
         self._py = 0
         self._pw = 0
         self._ph = 0
+        self._line = 16
+        self.min_width = 0
+        self.on_dismiss = null
+        self._flip_y = -1
+        self._right = -1
+        self._picking = false
     }
 
     define _item(self, i: Int) -> MenuItem {
@@ -132,9 +154,23 @@ struct Menu : Widget {
         if self.is_open { self.close() }
         self._px = px
         self._py = py
+        self._flip_y = -1
+        self._right = -1
         self._hover = -1
         self.is_open = true
         _popups.append(self)
+    }
+
+    ---
+    Open it under the rectangle (x, y, w, h) — a button — at least as wide
+    as it, and above it when there's no room below; too wide to fit from
+    its left edge: lined up with its right edge.
+    ---
+    define open_under(self, x: Int, y: Int, w: Int, h: Int) -> void {
+        self.min_width = w
+        self.open_at(x, y + h + 2)
+        self._flip_y = y
+        self._right = x + w
     }
 
     --- Hide it. ---
@@ -149,6 +185,7 @@ struct Menu : Widget {
         _popups.clear()
         for w in keep { _popups.append(w) }
         if self.bar != null { self.bar.close_popup() }
+        if not self._picking and self.on_dismiss != null { self.on_dismiss() }
     }
 
     define close_popup(self) -> void {
@@ -159,12 +196,16 @@ struct Menu : Widget {
     define activate(self, i: Int) -> void {
         if not self._usable(i) { return }
         it := self._item(i)
+        self._picking = true
         _close_popups()
+        self._picking = false
         if it.on_click != null { it.on_click() }
     }
 
     define _row_h(self, i: Int) -> Int {
-        if self._item(i).is_separator() { return 9 }
+        it := self._item(i)
+        if it.is_separator() { return 9 }
+        if it.detail != "" { return 2 * self._line + 10 }
         return 24
     }
 
@@ -240,23 +281,32 @@ struct Menu : Widget {
 
     define draw_popup(self, win: window.Window, t: Theme) -> void {
         cw := t.char_w()
+        self._line = t.line()
         widest := 0
         hint := 0
         h := 4
+        checks := false
         i := 0
         while i < self.items.length() {
             it := self._item(i)
-            widest = _max(widest, t.text_w(it.text))
+            widest = _max(widest, _max(t.text_w(it.text), t.text_w(it.detail)))
             hint = _max(hint, t.text_w(it.shortcut))
+            if it.checked { checks = true }
             h = h + self._row_h(i)
             i = i + 1
         }
-        self._pw = widest + 4 * cw + 16
+        gutter := checks ? t.text_w("✓") + cw : 0          // (a ✓ somewhere: every text after its column)
+        self._pw = widest + gutter + 4 * cw + 16
         if hint > 0 { self._pw = self._pw + hint + 3 * cw }
+        self._pw = _max(self._pw, self.min_width)
         self._ph = h
         // Keep it on screen.
-        if self._px + self._pw > win.width() { self._px = _max(0, win.width() - self._pw) }
-        if self._py + self._ph > win.height() { self._py = _max(0, self._py - self._ph) }
+        if self._px + self._pw > win.width() {
+            self._px = _max(0, self._right >= 0 and self._right - self._pw >= 0 ? self._right - self._pw : win.width() - self._pw)
+        }
+        if self._py + self._ph > win.height() {
+            self._py = _max(0, self._flip_y >= 0 ? self._flip_y - self._ph - 2 : self._py - self._ph)     // (open_under: above it)
+        }
         st := style_for(self, "menu", t)
         item := part_for(self, "menu", "item", t, st)
         keys := part_for(self, "menu", "shortcut", t, st)
@@ -284,8 +334,17 @@ struct Menu : Widget {
                     win.rect(self._px + 2, y, self._pw - 4, rh, now.background)
                 }
                 ink = _set_or(now.color, ink)
-                ty := y + (rh - t.line()) / 2
-                win.text(it.text, self._px + 2 * cw, ty, ink, scale=t.scale, font=t.font)
+                ty := it.detail != "" ? y + 4 : y + (rh - t.line()) / 2
+                tx := self._px + 2 * cw + gutter
+                if it.checked { win.text("✓", self._px + 2 * cw, ty, ink, scale=t.scale, font=t.font) }
+                win.text(it.text, tx, ty, ink, scale=t.scale, font=t.font)
+                if it.detail != "" {
+                    dnow := keys.state(it.enabled, i == self._hover, false, false)
+                    dink := _set_or(keys.color, t.muted)
+                    if i == self._hover { dink = mix(t.accent_text, _set_or(st.accent, t.accent), 25) }
+                    dink = _set_or(dnow.color, dink)
+                    win.text(it.detail, tx, ty + t.line() + 2, dink, scale=t.scale, font=t.font)
+                }
                 if it.shortcut.length() > 0 {
                     sw := t.text_w(it.shortcut)
                     know := keys.state(it.enabled, i == self._hover, false, false)

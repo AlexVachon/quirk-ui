@@ -813,6 +813,64 @@ define test_menu_bar_and_menus() -> void {
     app.close()
 }
 
+// A menu's items with a detail line and a ✓ (v1.48.0): two lines tall, as wide as min_width at least.
+define test_menu_details_and_checks() -> void {
+    if not window.available() { return }
+    app := new_app()
+    log := []
+    m := ui.Menu([
+        ui.MenuItem("Opus", on_click=fn() { log.append("opus") }, detail="For complex work", checked=true),
+        ui.MenuItem("Haiku", on_click=fn() { log.append("haiku") }, detail="Fastest for quick answers"),
+        ui.MenuItem("-"),
+        ui.MenuItem("Plain", on_click=fn() { log.append("plain") })])
+    m.min_width = 400
+    app.root = ui.Column([ui.Spacer()])
+    app.layout()
+    m.open_at(10, 10)
+    app.draw()
+    lh := app.theme.line()
+    test.assert_eq(m._row_h(0), 2 * lh + 10)
+    test.assert_eq(m._row_h(3), 24)
+    test.assert_true(m._pw >= 400)
+    // The second item's second line: still the second item.
+    second := 10 + 2 + (2 * lh + 10) + lh + 6
+    test.assert_eq(m._row_at(second), 1)
+    mouse(app, "mouse_down", 40, second)
+    mouse(app, "mouse_up", 40, second)
+    test.assert_eq(log, ["haiku"])
+    // Told to a screen reader: its detail, and checked.
+    m.open_at(10, 10)
+    kids := m._a11y_children()
+    first: ui.AccessNode = kids[0]
+    test.assert_eq(first.description, "For complex work")
+    test.assert_true(first.states.count("checked") == 1)
+    m.close()
+    // open_under: below the button, as wide; no room below: above it. Closed without a pick: on_dismiss.
+    gone := []
+    m.on_dismiss = fn() { gone.append(1) }
+    m.open_under(20, 30, 450, 20)
+    app.draw()
+    test.assert_eq(m._py, 52)
+    test.assert_true(m._pw >= 450)
+    keym(app, "escape")
+    test.assert_eq(gone.length(), 1)
+    low := app.win.height() - 30
+    m.open_under(20, low, 100, 20)
+    app.draw()
+    test.assert_eq(m._py + m._ph, low - 2)
+    mouse(app, "mouse_down", 40, m._py + 2 + 5)
+    mouse(app, "mouse_up", 40, m._py + 2 + 5)
+    test.assert_eq(log, ["haiku", "opus"])
+    test.assert_eq(gone.length(), 1)                              // (picked: not dismissed)
+    // Under a button at the right: its right edge lined up with the button's.
+    w := app.win.width()
+    m.open_under(w - 60, 30, 50, 20)
+    app.draw()
+    test.assert_eq(m._px + m._pw, w - 10)
+    m.close()
+    app.close()
+}
+
 define test_alt_letter_opens_a_menu() -> void {
     if not window.available() { return }
     app := new_app()

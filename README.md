@@ -62,6 +62,10 @@ while its widget has the focus. `app.on_key` sees every key first.
 loses the keyboard focus (the user came back to it: something to refresh).
 `MenuItem(..., bound=false)` only shows its shortcut (the focused widget
 handles that key itself — Ctrl+Z in an editor, not the menu).
+`MenuItem(..., detail="For complex work", checked=true)`: a second,
+dimmer line under its text, and a ✓ before it (a pick of what's in
+force: a model, a mode). `menu.min_width`: at least that wide (a menu
+opened under a button with `menu.open_under(x, y, w, h)`: as wide as it, above it when there's no room below). `menu.on_dismiss`: told when it closes without a pick.
 A right-click on a `TreeView` / `ListView` row selects it (without
 `on_select`) before its widget's `context_menu` opens; `tree.node_at(x, y)`.
 `MenuBar(titles, menus, flat=true)` draws no bar of its own (for
