@@ -697,6 +697,29 @@ define test_tabs_switch_pages() -> void {
 }
 
 // v1.11.0: a × on each tab (closable), close(i); takes_tab.
+// A tab's description (dim text after its title: wider by it) and its own tooltip.
+define test_tabs_description_and_tip() -> void {
+    if not window.available() { return }
+    app := new_app()
+    tabs := ui.Tabs(["a.txt", "b.txt"], [ui.Label("a"), ui.Label("b")], closable=true, expand=true)
+    app.root = ui.Column([tabs], padding=10, expand=true)
+    app.layout()
+    app.draw()
+    plain := Int(tabs._xs[1]) - Int(tabs._xs[0])
+    tabs.description = fn(i) { return Int(i) == 0 ? "~/Downloads" : "" }
+    tabs.tab_tip = fn(i) { return Int(i) == 0 ? "/home/me/Downloads/a.txt" : "" }
+    tabs.tooltip = "the tabs"
+    app.layout()
+    app.draw()
+    wide := Int(tabs._xs[1]) - Int(tabs._xs[0])
+    test.assert_eq(wide - plain, app.theme.char_w() + app.theme.text_w("~/Downloads"))
+    test.assert_eq(Int(tabs._xs[2]) - Int(tabs._xs[1]), plain)              // (b: none)
+    test.assert_eq(tabs.tooltip_at(Int(tabs._xs[0]) + 4, tabs.y + 4), "/home/me/Downloads/a.txt")
+    test.assert_eq(tabs.tooltip_at(Int(tabs._xs[1]) + 4, tabs.y + 4), "the tabs")     // (b: its own none)
+    test.assert_eq(tabs.tooltip_at(Int(tabs._xs[0]) + 4, tabs.y + 60), "the tabs")    // (the page)
+    app.close()
+}
+
 define test_tabs_close_buttons() -> void {
     if not window.available() { return }
     app := new_app()

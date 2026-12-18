@@ -189,7 +189,7 @@ surface, `ui.Spacer()` takes free space. `ui.ScrollView(content,
 height=200)` shows `content` in an area that scrolls (wheel, scroll bar,
 or Tab to a widget out of view) when the content is taller.
 `ui.Tabs(["General", "Advanced"], [page1, page2])` shows one page under a
-row of tabs (click, Left / Right, or Ctrl+Tab); `tabs.add(title, page)`. Any widget with `expand = true`
+row of tabs (click, Left / Right, or Ctrl+Tab); `tabs.add(title, page)`; `tabs.description = fn(i)` dimmer text after a tab's title, `tabs.tab_tip = fn(i)` a tab's tooltip. Any widget with `expand = true`
 gets a share of its container's free space; `visible = false` hides it,
 `enabled = false` dims it.
 

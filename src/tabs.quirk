@@ -36,6 +36,8 @@ struct Tabs : Widget {
     on_move: Callable        // on_move(from, to) once a tab was dragged to another place (it's moved already)
     italic: Callable         // italic(index) -> Bool: that tab's title in the theme's "italic" face (null: none)
     on_double_click: Callable    // on_double_click(index): a tab double-clicked
+    description: Callable    // description(index) -> String: dimmer text after that tab's title (VS Code's: a file's folder); "" / null: none
+    tab_tip: Callable        // tab_tip(index) -> String: the tooltip over that tab ("" / null: the widget's own `tooltip`)
     _drag: Int               // the tab pressed (-1: none) ...
     _drag_x: Int             // ... where
     _dragging: Bool          // moved far enough: a drag
@@ -102,6 +104,8 @@ struct Tabs : Widget {
         self.on_move = null
         self.italic = null
         self.on_double_click = null
+        self.description = null
+        self.tab_tip = null
         self._drag = -1
         self._drag_x = 0
         self._dragging = false
@@ -210,7 +214,7 @@ struct Tabs : Widget {
         tw := 0
         k := 0
         for title in self.titles {
-            tw = tw + t.text_w(title.str(), weight=self._face(k)) + (self.closable ? 6 : 3) * t.char_w()
+            tw = tw + self._tab_w(k, title.str(), t)
             k = k + 1
         }
         pw := 0
@@ -320,6 +324,33 @@ struct Tabs : Widget {
         return false
     }
 
+    // Tab `i`'s description ("": none).
+    define _desc(self, i: Int) -> String {
+        if self.description == null { return "" }
+        d := self.description(i)
+        return d == null ? "" : String(d)
+    }
+
+    // Tab `i`'s width: its title, its description after a space, the room around (and its ×).
+    define _tab_w(self, i: Int, title: String, t: Theme) -> Int {
+        w := t.text_w(title, weight=self._face(i)) + (self.closable ? 6 : 3) * t.char_w()
+        d := self._desc(i)
+        if d != "" { w = w + t.char_w() + t.text_w(d) }
+        return w
+    }
+
+    --- The tooltip at (px, py): over a tab, `tab_tip`'s for it (when it says one); else `tooltip`. ---
+    define tooltip_at(self, px: Int, py: Int) -> String {
+        if self.tab_tip != null and py >= self.y and py < self.y + self._tab_h {
+            i := self._tab_at(px)
+            if i >= 0 {
+                tip := self.tab_tip(i)
+                if tip != null and String(tip) != "" { return String(tip) }
+            }
+        }
+        return self.tooltip
+    }
+
     // Tab `i`'s face: "italic" when `italic` says so, else the regular one.
     define _face(self, i: Int) -> String {
         if self.italic != null and Bool(self.italic(i)) { return "italic" }
@@ -350,7 +381,8 @@ struct Tabs : Widget {
         while i < self.titles.length() {
             title := self.titles[i].str()
             face := self._face(i)
-            w := t.text_w(title, weight=face) + (self.closable ? 6 : 3) * t.char_w()
+            desc := self._desc(i)
+            w := self._tab_w(i, title, t)
             on_tab := self.hovered and self._my >= self.y and self._my < self.y + th and self._mx >= tx and self._mx < tx + w
             now := tab.state(self.enabled, on_tab, false, self.focused, i == self.selected)
             bg := _set_or(tab.background, t.background)
@@ -373,6 +405,10 @@ struct Tabs : Widget {
                 // The title on the left, the × on the right (brighter under the mouse).
                 win.text(title, tx + t.char_w() + t.char_w() / 2, self.y + (th - t.line()) / 2,
                          _ink(self, ink, t), scale=t.scale, font=t.font_for(face))
+                if desc != "" {
+                    dx := tx + t.char_w() + t.char_w() / 2 + t.text_w(title, weight=face) + t.char_w()
+                    win.text(desc, dx, self.y + (th - t.line()) / 2, _ink(self, mix(ink, bg, 45), t), scale=t.scale, font=t.font)
+                }
                 size := t.char_w() * 2
                 bx := tx + w - size - 6
                 over := self._my >= self.y and self._my < self.y + th and self._mx >= bx - 2 and self._mx < tx + w - 4
@@ -383,8 +419,12 @@ struct Tabs : Widget {
                 win.text("×", bx + (size - t.text_w("×")) / 2, self.y + (th - t.line()) / 2,
                          _ink(self, xink, t), scale=t.scale, font=t.font)
             } else {
-                win.text(title, tx + (w - t.text_w(title, weight=face)) / 2, self.y + (th - t.line()) / 2,
-                         _ink(self, ink, t), scale=t.scale, font=t.font_for(face))
+                tw0 := t.text_w(title, weight=face)
+                lx := tx + (w - (desc != "" ? tw0 + t.char_w() + t.text_w(desc) : tw0)) / 2
+                win.text(title, lx, self.y + (th - t.line()) / 2, _ink(self, ink, t), scale=t.scale, font=t.font_for(face))
+                if desc != "" {
+                    win.text(desc, lx + tw0 + t.char_w(), self.y + (th - t.line()) / 2, _ink(self, mix(ink, bg, 45), t), scale=t.scale, font=t.font)
+                }
             }
             tx = tx + w
             xs.append(tx)
